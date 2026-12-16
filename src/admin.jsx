@@ -1,0 +1,408 @@
+import {paymentLabel} from '../shared/commerce.js';
+import React,{useEffect,useState} from 'react';
+import {Link,NavLink,useNavigate,useParams} from 'react-router-dom';
+import {Archive,ChartColumn,ImagePlus,LayoutDashboard,Package,PenLine,Settings,Truck,Users,Layers,Tags,Percent,Receipt,PanelTop,MessageCircle,FileText,ChevronDown,LogOut,UserRound,Wallet,ShoppingBag,TrendingUp} from 'lucide-react';
+import {money,nice,request,slugify} from './api';
+import {useStore} from './state';
+import {AccountRequired,Empty,Field,Heading,Image,Load,Message,useLoad} from './ui';
+import {MediaPicker,RichEditor} from './editor';
+import {PostView,ProductView} from './shop';
+import {OrderSummary,OrderSearch,OrderCard,dateTime,expectedDelivery} from './customer';
+
+export function AdminLayout({children}){
+  const {user,ready,logout}=useStore(),navigate=useNavigate();
+  const [expanded,setExpanded]=useState(false),[error,setError]=useState('');
+  if(!ready)return <p>Loading workspace…</p>;
+  if(!user||user.role==='customer')return <AccountRequired/>;
+  const groups=[
+    ['Workspace',[
+      ['Overview','/admin',LayoutDashboard,['admin','staff','editor']],
+      ['Orders','/admin/orders',Truck,['admin','staff']],
+      ['Customers & team','/admin/users',Users,['admin']],
+      ['Activity','/admin/activity',Archive,['admin','staff']],['Support inbox','/admin/inquiries',MessageCircle,['admin','staff']]
+    ]],
+    ['Catalog',[
+      ['Products','/admin/products',Package,['admin']],
+      ['Categories','/admin/categories',Layers,['admin']],
+      ['Collections','/admin/collections',Tags,['admin']],
+      ['Coupons','/admin/coupons',Percent,['admin']],
+      ['Journal','/admin/posts',PenLine,['admin','editor']],
+      ['Media library','/admin/media',ImagePlus,['admin','editor']]
+    ]],
+    ['Store settings',[
+      ['Tax','/admin/tax',Receipt,['admin']],
+      ['Delivery','/admin/delivery',Truck,['admin']],
+      ['Homepage banners','/admin/banners',PanelTop,['admin']],
+      ['Contact & social','/admin/social',MessageCircle,['admin']],
+      ['Help & policies','/admin/policies',FileText,['admin']]
+    ]]
+  ];
+  return <div className="dashboard admin admin-refresh"><aside className="sidebar admin-sidebar">
+    <div className="admin-identity"><div className="avatar">{user.avatar?<img src={user.avatar} alt=""/>:<UserRound size={24}/>}</div><div><strong>{user.name||'Administrator'}</strong><small>{nice(user.role)} workspace</small></div><button type="button" className="admin-mobile-toggle outline" aria-expanded={expanded} onClick={()=>setExpanded(x=>!x)} aria-label="Toggle admin navigation"><ChevronDown size={18}/></button></div>
+    <div className={'admin-nav '+(expanded?'expanded':'')}>{groups.map(([label,links])=>{
+      const allowed=links.filter(([,,,roles])=>roles.includes(user.role));
+      return allowed.length?<div className="admin-nav-group" key={label}><p>{label}</p>{allowed.map(([name,path,Icon])=><NavLink key={path} to={path} end={path==='/admin'} onClick={()=>setExpanded(false)}><Icon size={18}/>{name}</NavLink>)}</div>:null;
+    })}<div className="admin-nav-group"><p>Account</p><Link to="/account"><UserRound size={18}/> My profile</Link><button className="admin-logout" onClick={()=>logout().then(()=>navigate('/login')).catch(e=>setError(e.message))}><LogOut size={18}/> Sign out</button><Message error={error}/></div></div>
+  </aside><div className="admin-main">{children}</div></div>;
+}
+const dateLabel=date=>new Date(date+'T00:00:00Z').toLocaleDateString('en-IN',{day:'numeric',month:'short',timeZone:'UTC'});
+function DailyChart({series=[],valueKey,title,format,color}){
+  const maxValue=Math.max(0,...series.map(x=>x[valueKey]||0));
+  const peak=valueKey==='orders'?Math.max(2,Math.ceil(maxValue/2)*2):Math.max(100,maxValue);
+  const total=series.reduce((sum,x)=>sum+(x[valueKey]||0),0);
+  return <section className="panel chart-panel"><div className="chart-heading"><div><h2>{title}</h2><p>Last 30 calendar days · UTC</p></div><strong>{format(total)}</strong></div>
+    {series.length?<div className="daily-chart" role="img" aria-label={title+': '+format(total)+' across '+series.length+' days'}>
+      <div className="chart-axis"><span>{format(peak)}</span><span>{format(peak/2)}</span><span>{format(0)}</span></div>
+      <div className="chart-area"><div className="chart-bars">{series.map(row=><div className="chart-slot" key={row.date} title={dateLabel(row.date)+': '+format(row[valueKey]||0)}><span style={{height:((row[valueKey]||0)/peak*100)+'%',background:color,minHeight:row[valueKey]?3:0}}/></div>)}</div><div className="chart-dates">{series.filter((_,i)=>i===0||i===series.length-1||i%7===0).map(row=><span key={row.date}>{dateLabel(row.date)}</span>)}</div></div>
+    </div>:<p className="muted">No activity to display yet.</p>}
+    {total===0&&series.length>0&&<p className="chart-empty">No recorded activity in this period.</p>}
+  </section>;
+}
+const statusColors=['#27806c','#78a99d','#d5a35b','#a8b8c9','#bd8b9d','#899a78','#65738a'];
+function StatusChart({statuses=[]}){
+  const total=statuses.reduce((s,r)=>s+r.count,0);let position=0;
+  const colors=statuses.map((row,i)=>{const from=position;position+=total?row.count/total*100:0;return statusColors[i%statusColors.length]+' '+from+'% '+position+'%';});
+  return <section className="panel status-chart"><h2>Order fulfillment</h2><p className="muted">Orders placed in the last 30 days</p><div className="status-chart-content"><div className="donut" role="img" aria-label={total+' orders by fulfillment status'} style={{background:total?'conic-gradient('+colors.join(',')+')':'#e8eeeb'}}><div><strong>{total}</strong><small>Orders</small></div></div><div className="donut-legend">{statuses.map((r,i)=><div key={r._id}><span style={{background:statusColors[i%statusColors.length]}}/><span>{nice(r._id||'unknown')}</span><strong>{r.count}</strong></div>)}{!total&&<p>No orders yet</p>}</div></div></section>;
+}
+export function Overview(){
+  const {user}=useStore(),record=useLoad(user.role==='editor'?null:'/admin/metrics');
+  if(user.role==='editor')return <><Heading title="Journal workspace"/><Link className="button" to="/admin/posts">Manage articles</Link></>;
+  return <><div className="admin-overview-title"><div><p className="breadcrumb">Workspace / Overview</p><h1>Store overview</h1><p>Track sales, orders and catalog performance.</p></div><button className="outline" onClick={record.reload}>Refresh data</button></div><Load record={record}>{data=><>
+    <div className="admin-metrics">{[
+      ['Net collected',money(data.gross-data.refunded),'Last 30 days',Wallet],
+      ['Orders',data.count,'Last 30 days',ShoppingBag],
+      ['Active products',data.activeProducts??'—','Live catalog',Package],
+      ['Verified customers',data.customers??'—','All time',Users],
+    ].map(([label,value,description,Icon])=><article className="panel admin-metric" key={label}><div className="metric-icon"><Icon size={21}/></div><span>{label}</span><strong>{value}</strong><small>{description}</small></article>)}</div>
+    <div className="admin-charts"><DailyChart series={data.series} valueKey="gross" title="Gross sales" format={money} color="#27806c"/><DailyChart series={data.series} valueKey="orders" title="Daily orders" format={n=>String(Math.round(n))} color="#82ada4"/></div>
+    <div className="admin-charts"><StatusChart statuses={data.statuses}/><section className="panel"><h2>Best sellers</h2><p className="muted">Units in paid orders · last 30 days</p>
+      {data.best.length?data.best.map(row=><div className="metric-bar" key={row._id}><label>{row._id} <strong>{row.quantity}</strong></label><progress value={row.quantity} max={data.best[0].quantity}/></div>):<p>No paid sales in this period.</p>}</section></div>
+    <div className="admin-charts lower"><section className="panel"><div className="section-head"><h2>Recent orders</h2><Link to="/admin/orders">View all</Link></div><AdminOrderRows items={data.recent}/></section><section className="panel"><h2>Low-stock alerts</h2><p className="muted">Up to 12 variants with five or fewer units</p>{data.stock.length?data.stock.map(row=><div className="stock-alert" key={row._id+row.variants.id}><span>{row.title}<small>{row.variants.label}</small></span><strong>{row.variants.stock} left</strong></div>):<p>No low-stock options.</p>}</section></div>
+  </>}</Load></>;
+}
+function AdminOrderRows({items}){
+  return items.length?<div className="stack">{items.map(row=><OrderCard key={row._id} order={row} admin/>)}</div>:<Empty>No orders yet.</Empty>;
+}
+export function AdminOrders(){const [query,setQuery]=useState(''),record=useLoad('/admin/orders'+(query?'?q='+encodeURIComponent(query):''));return <><Heading title="Orders"/><OrderSearch value={query} onSearch={setQuery}/><Load record={record}>{data=><AdminOrderRows items={data}/>}</Load></>;}
+function ManualRefundDestination({order,onLock}){
+  const [details,setDetails]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+  async function reveal(){if(!confirm('Prepare manual bank transfer? This locks the saved details and disables automatic payouts for this order.'))return;setBusy(true);setError('');try{const result=await request('/admin/orders/'+order._id+'/manual-destination','POST',{confirm:true});setDetails(result.destination);onLock();}catch(e){setError(e.message);}finally{setBusy(false);}}
+  return <section className="panel"><h2>Manual COD refund</h2><p>Saved: {order.codRefundDestination.masked}. Reveal only to complete the bank transfer; then record its real transaction reference.</p>{details?<div className="refund-private"><strong>{details.name}</strong>{details.type==='upi'?<p>UPI ID: {details.vpa}</p>:<><p>Account: {details.account}</p><p>IFSC: {details.ifsc}</p></>}<button className="outline" onClick={()=>setDetails(null)}>Hide details</button></div>:<button className="outline" disabled={busy} onClick={reveal}>Prepare manual transfer & view details</button>}<Message error={error}/></section>;
+}
+export function AdminOrder(){
+  const {id}=useParams(),record=useLoad('/admin/orders/'+id),{user,config}=useStore();
+  const [busy,setBusy]=useState(false),[message,setMessage]=useState({}),[selected,setSelected]=useState('');
+  async function update(event){
+    event.preventDefault();const form=event.currentTarget,input=Object.fromEntries(new FormData(form));
+    setBusy(true);setMessage({});
+    try{await request('/admin/orders/'+id,'PATCH',{...input,action:selected==='refund_auto'?'refund':selected,payout:selected==='refund_auto'?'auto':undefined,restock:input.restock==='on'});setSelected('');record.reload();}
+    catch(error){setMessage({error:error.message});record.reload();}
+    finally{setBusy(false);}
+  }
+  return <Load record={record}>{order=>{
+    const actions=[];
+    if(order.cancellation?.state==='pending')actions.push(['accept_cancel','Approve cancellation'],['reject_cancel','Reject cancellation']);
+    else {
+      if(order.fulfillment==='confirmed')actions.push(['processing','Start processing']);
+      if(order.fulfillment==='processing')actions.push(['shipped','Mark shipped']);
+      if(order.fulfillment==='shipped')actions.push(['delivered','Mark delivered']);
+    }
+    if(order.fulfillment==='delivered'&&order.method==='cod'&&order.payment==='due')actions.push(['collect_cod','Confirm cash collected']);
+    if(order.returns==='requested')actions.push(['approve_return','Approve return'],['reject_return','Reject return']);
+    if(order.returns==='approved')actions.push(['receive_return','Mark return received']);
+    if(user.role==='admin'&&order.payment==='paid'&&(order.fulfillment==='cancelled'||order.returns==='received')&&
+      !['pending','requires_action','succeeded'].includes(order.refund)&&!(order.method==='cod'&&order.codPayoutKey)){
+      if(order.method==='cod'&&config.codPayoutAvailable&&order.codRefundDestination&&!order.codManualLockedAt)actions.push(['refund_auto','Send refund to saved bank / UPI account']);
+      actions.push(['refund',order.method==='cod'?'Record completed manual refund':'Issue / reconcile full refund']);
+    }
+    return <><Heading title={'Order #'+order._id.slice(-8).toUpperCase()}/><Message {...message}/>
+      <p>{order.email||order.address?.phone}</p>{user.role==='admin'&&order.method==='cod'&&order.payment==='paid'&&order.returns==='received'&&order.refund==='none'&&order.codRefundDestination&&!order.codPayoutKey&&<ManualRefundDestination order={order} onLock={record.reload}/>}{order.method==='cod'&&order.codPayoutKey&&<p className='notice'>COD payout: {nice(order.codPayoutStatus||order.refund)}. Do not send a second manual transfer. Check the provider dashboard if unresolved.</p>}
+      {actions.length>0&&<form className="panel order-actions" onSubmit={update}><fieldset disabled={busy}>
+        <Field label="Order action"><select value={selected} onChange={e=>setSelected(e.target.value)} required>
+          <option value="">Choose an action</option>{actions.map(([key,label])=><option value={key} key={key}>{label}</option>)}
+        </select></Field>
+        {selected==='shipped'&&<div className="field-grid"><Field label="Courier" name="carrier" required/><Field label="Tracking number" name="number" required/><Field label="HTTPS tracking link" name="url" type="url"/></div>}
+        {selected==='receive_return'&&<label className="check"><input type="checkbox" name="restock"/> Return sellable units to inventory</label>}
+        {selected==='refund_auto'&&<div className='notice'><p>Refund {money(order.amounts.total)} to {order.codRefundDestination?.masked}. This authorizes a real payout.</p><label className='check'><input type='checkbox' required/> I confirm the refund and the saved destination.</label></div>}
+        {selected==='refund'&&['cod','razorpay'].includes(order.method)&&<Field label={order.method==='razorpay'?'Optional: processed Razorpay refund ID (leave blank to issue refund automatically)':'Completed transfer reference'} name="reference" required={order.method==='cod'}/>}
+        <Field label="Customer-visible note"><textarea name="note" rows={2} maxLength={400}/></Field><button disabled={!selected}>Apply action</button>
+      </fieldset></form>}
+      <OrderSummary order={order} admin/>
+    </>;
+  }}</Load>;
+}
+export function ContentList({blog=false}){
+  const type=blog?'posts':'products',record=useLoad('/admin/'+type),[query,setQuery]=useState('');
+  const label=blog?'Articles':'Products';
+  const [report,setReport]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+  async function importFile(e){const f=e.target.files[0];e.target.value='';if(!f)return;setBusy(true);setError('');try{setReport(await request('/admin/products/import','POST',{csv:await f.text()}));record.reload();}catch(err){setError(err.message);}finally{setBusy(false);}}
+  async function remove(row){if(!confirm('Remove '+row.title+'? Products with order history will be archived.'))return;try{await request('/admin/'+type+'/'+row._id,'DELETE');record.reload();}catch(e){setError(e.message);}}
+  return <><Heading title={label}><Link className="button" to={'/admin/'+type+'/new'}>New {blog?'article':'product'}</Link></Heading>
+    <Message error={error}/>{!blog&&<section className="panel csv-import"><div><h2>Import products</h2><p>Upload a CSV of up to 200 new products. Prices in INR, image/video URLs separated by |.</p><a href="/product-import-template.csv" download>Download CSV template</a></div><Field label="CSV file"><input type="file" accept=".csv,text/csv" disabled={busy} onChange={importFile}/></Field></section>}
+    {report&&<section className="panel"><h2>Import results</h2><p>{report.filter(r=>r.status==='created').length} created · {report.filter(r=>r.status==='failed').length} failed</p>{report.filter(r=>r.status==='failed').map(r=><p key={r.row}>Row {r.row}: {r.title} — {r.error}</p>)}</section>}
+    <Field label={`Search ${label.toLowerCase()}`} value={query} onChange={event=>setQuery(event.target.value)}/>
+    <Load record={record}>{rows=><div className="table-wrap"><table><thead><tr><th>Title</th><th>Category</th><th>Status</th><th>{blog?'Publication date':'Stock'}</th><th></th></tr></thead>
+      <tbody>{rows.filter(row=>row.title.toLowerCase().includes(query.toLowerCase())).map(row=><tr key={row._id}>
+        <td><div className="admin-item-title"><Image image={blog?row.featured:row.images?.[0]}/><span>{row.title}</span></div></td><td>{row.category}</td><td>{blog&&row.status==='scheduled'&&+new Date(row.publishAt)<=Date.now()?'published':row.status}</td><td>{blog?dateTime(row.publishAt||row.createdAt):(row.variants||[]).reduce((sum,v)=>sum+(v.stock||0),0)}</td>
+        <td className="actions"><Link to={`/admin/${type}/${row._id}`}>Edit</Link><button className="text danger" onClick={()=>remove(row)}>Remove</button></td>
+      </tr>)}</tbody></table>{!rows.length&&<p className="empty">No {label.toLowerCase()} yet.</p>}</div>}</Load>
+  </>;
+}
+const blankProduct=()=>({title:'',slug:'',category:'',status:'draft',collection:'',tags:[],body:'',summary:'',images:[],videos:[],publishAt:'',versions:0,
+  variants:[{id:crypto.randomUUID(),label:'Standard',sku:'',price:0,compare:null,stock:0}],features:[],faqs:[],specs:[],seo:{},related:[],returnsEligible:true});
+const blankPost=()=>({title:'',slug:'',category:'',status:'draft',tags:[],body:'',excerpt:'',author:'',featured:null,publishAt:'',related:[],seo:{}});
+const localTime=value=>{
+  if(!value)return '';
+  const d=new Date(value);
+  return new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
+};
+function GalleryFields({images,onChange}){
+  const [media,setMedia]=useState(false);
+  const change=(index,patch)=>onChange(images.map((item,i)=>i===index?{...item,...patch}:item));
+  function move(index,offset){const copy=[...images];[copy[index],copy[index+offset]]=[copy[index+offset],copy[index]];onChange(copy);}
+  return <><button type="button" className="outline" onClick={()=>setMedia(true)}><ImagePlus size={16}/> Add gallery images</button>
+    <div className="gallery-editor">{images.map((item,index)=><div key={item.src} className="panel">
+      <Image image={item}/><Field label={index?'Gallery alt text (optional)':'Primary image alt text (optional)'} value={item.alt||''} onChange={e=>change(index,{alt:e.target.value})}/>
+      <div className="actions">
+        <button type="button" className="outline" disabled={!index} onClick={()=>move(index,-1)}>Earlier</button>
+        <button type="button" className="outline" disabled={index===images.length-1} onClick={()=>move(index,1)}>Later</button>
+        <button type="button" className="text" onClick={()=>onChange(images.filter((_,i)=>i!==index))}>Remove</button>
+      </div>
+    </div>)}</div>
+    {media&&<MediaPicker multiple onClose={()=>setMedia(false)} onPick={selected=>{
+      const next=new Map([...images,...selected].map(row=>[row.src,row]));onChange([...next.values()].slice(0,12));setMedia(false);
+    }}/>}
+  </>;
+}
+function VideoFields({videos,onChange}){
+  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[url,setUrl]=useState('');
+  async function upload(e){const f=e.target.files[0];e.target.value='';if(!f)return;setBusy(true);setError('');try{const response=await fetch('/api/admin/video',{method:'POST',headers:{'Content-Type':f.type,'X-File-Name':f.name.replace(/[^a-z0-9_. -]/gi,'_')},body:f});const data=await response.json();if(!response.ok)throw Error(data.error);onChange([...videos,data]);}catch(e){setError(e.message);}finally{setBusy(false);}}
+  return <div className="stack"><h3>Gallery videos</h3><Message error={error}/><Field label="Upload MP4 / WebM (up to 10 MB)"><input type="file" accept="video/mp4,video/webm" disabled={busy||videos.length>=6} onChange={upload}/></Field>
+    <Field label="Or direct HTTPS video URL" value={url} onChange={e=>setUrl(e.target.value)}/><button type="button" className="outline" disabled={!url.startsWith('https://')||videos.length>=6} onClick={()=>{onChange([...videos,{src:url,alt:''}]);setUrl('');}}>Add video URL</button>
+    {videos.map((v,i)=><div className="panel" key={i}><video src={v.src} controls preload="metadata" className="video-preview"/><Field label="Video label (optional)" value={v.alt||''} onChange={e=>onChange(videos.map((x,j)=>i===j?{...x,alt:e.target.value}:x))}/><button type="button" className="text" onClick={()=>onChange(videos.filter((_,j)=>j!==i))}>Remove video</button></div>)}</div>;
+}
+function SingleImage({item,label,onChange}){
+  const [open,setOpen]=useState(false);
+  return <><button type="button" className="outline" onClick={()=>setOpen(true)}><ImagePlus size={16}/> {label}</button>
+    {item&&<div className="single-media"><Image image={item}/><Field label="Image alt text (optional)" value={item.alt||''} onChange={e=>onChange({...item,alt:e.target.value})}/>
+      <button type="button" className="text" onClick={()=>onChange(null)}>Remove</button></div>}
+    {open&&<MediaPicker onClose={()=>setOpen(false)} onPick={image=>{onChange(image);setOpen(false);}}/>}</>;
+}
+function Rows({items,onChange,label,fields,empty={}}){
+  const update=(index,key,value)=>onChange(items.map((item,i)=>i===index?{...item,[key]:value}:item));
+  return <div className="stack">
+    {items.map((row,index)=><div className="row-editor" key={row.id||index}>
+      {fields.map(([key,caption,type])=>type==='rich'?<div className="row-rich" key={key}><h3>{caption}</h3><RichEditor initial={row[key]||''} onChange={value=>update(index,key,value)}/></div>:type==='checkbox'?
+        <label className="check" key={key}><input type="checkbox" checked={Boolean(row[key])} onChange={e=>update(index,key,e.target.checked)}/>{caption}</label>:
+        type==='select'?<Field label={caption} key={key}><select value={row[key]||'fixed'} onChange={e=>update(index,key,e.target.value)}><option value="fixed">Fixed</option><option value="percent">Percent</option></select></Field>:
+          <Field key={key} label={caption} type={type==='money'?'number':type||'text'} min={['money','number'].includes(type)?0:undefined} step={type==='money'?'0.01':undefined}
+            value={row[key]==null?'':type==='money'?row[key]/100:type==='datetime-local'?localTime(row[key]):row[key]}
+            onChange={e=>update(index,key, type==='money'?(e.target.value===''?null:Math.round(Number(e.target.value)*100)):type==='number'?(e.target.value===''?null:Number(e.target.value)):type==='datetime-local'?(e.target.value?new Date(e.target.value).toISOString():null):e.target.value)}/>)}
+      <button type="button" className="text" onClick={()=>onChange(items.filter((_,i)=>i!==index))}>Remove</button>
+    </div>)}
+    <button type="button" className="outline" onClick={()=>onChange([...items,typeof empty==='function'?empty():{...empty}])}>Add {label}</button>
+  </div>;
+}
+function EditContent({blog,initial,routeId}){
+  const type=blog?'posts':'products';
+  const related=useLoad(blog?'/posts':'/products');
+  const {config}=useStore(),navigate=useNavigate();
+  const draftKey=type+'-'+routeId;
+  const [form,setForm]=useState(()=>initial),[snapshot,setSnapshot]=useState(()=>JSON.stringify(initial)),
+    [recover,setRecover]=useState(null),[bodyKey,setBodyKey]=useState(0),[message,setMessage]=useState({}),
+    [busy,setBusy]=useState(false),[preview,setPreview]=useState(null),[draftStatus,setDraftStatus]=useState(''),[sourceMode,setSourceMode]=useState(false);
+  const dirty=JSON.stringify(form)!==snapshot;
+  const field=(key,value)=>setForm(old=>({...old,[key]:value}));
+  useEffect(()=>{let active=true;request('/admin/drafts/'+draftKey).then(value=>{if(active&&value)setRecover(value);}).catch(()=>{});return()=>{active=false;};},[draftKey]);
+  useEffect(()=>{
+    if(!dirty||busy)return;
+    const timer=setTimeout(()=>{
+      setDraftStatus('Autosaving…');
+      request('/admin/drafts/'+draftKey,'PUT',form).then(()=>setDraftStatus('Draft backup saved.')).catch(()=>setDraftStatus('Could not save draft backup.'));
+    },800);
+    return()=>clearTimeout(timer);
+  },[form,dirty,busy,draftKey]);
+  useEffect(()=>{
+    if(!dirty)return;
+    const warning=event=>{event.preventDefault();event.returnValue='';};
+    const internal=event=>{
+      const link=event.target.closest?.('a[href]');
+      if(link&&!link.target&&link.origin===location.origin&&link.pathname!==location.pathname&&!window.confirm('Leave without saving your latest changes?')){
+        event.preventDefault();event.stopPropagation();
+      }
+    };
+    window.addEventListener('beforeunload',warning);document.addEventListener('click',internal,true);
+    return()=>{window.removeEventListener('beforeunload',warning);document.removeEventListener('click',internal,true);};
+  },[dirty]);
+  async function save(event){
+    event.preventDefault();setBusy(true);setMessage({});
+    try{
+      const payload={...form,slug:form.slug||slugify(form.title)};
+      const item=await request('/admin/'+type+(routeId==='new'?'':'/'+routeId),routeId==='new'?'POST':'PUT',payload);
+      setSnapshot(JSON.stringify(item));setForm(item);
+      await request('/admin/drafts/'+draftKey,'DELETE').catch(()=>{});
+      navigate('/admin/'+type,{replace:true});
+    }catch(error){setMessage({error:error.message});}finally{setBusy(false);}
+  }
+  async function openPreview(){
+    setMessage({});
+    try{
+      const {html}=await request('/admin/html/validate','POST',{html:form.body});
+      setPreview({...form,body:html,title:form.title||'Untitled preview'});
+    }catch(error){setMessage({error:error.message});}
+  }
+  return <><Heading title={routeId==='new'?(blog?'New article':'New product'):(blog?'Edit article':'Edit product')}>
+      <button className="outline" onClick={openPreview}>Preview page</button></Heading>
+    <Message {...message}/>
+    {recover&&<div className="notice row"><span>An autosaved draft backup is available.</span><div className="actions">
+      <button onClick={()=>{setForm(recover);setBodyKey(n=>n+1);setSourceMode(false);setRecover(null);}}>Restore</button>
+      <button className="outline" onClick={()=>{setRecover(null);request('/admin/drafts/'+draftKey,'DELETE').catch(()=>{});}}>Discard</button>
+    </div></div>}
+    <form onSubmit={save}><fieldset disabled={busy}><div className="editor-layout">
+      <div className="stack">
+        <section className="panel"><Field label="Title" value={form.title} required maxLength={150} onChange={e=>field('title',e.target.value)}/>
+          <Field label="URL slug" value={form.slug} placeholder={slugify(form.title)} onChange={e=>field('slug',e.target.value)}/>
+          <Field label={blog?'Excerpt':'Short description'}><RichEditor key={bodyKey+'-summary'} initial={(blog?form.excerpt:form.summary)||''} onChange={value=>field(blog?'excerpt':'summary',value)}/></Field>
+          <h2>{blog?'Article content':'Product description'}</h2>
+          <RichEditor key={bodyKey} initial={form.body} onMode={setSourceMode} onChange={value=>field('body',value)}/>
+        </section>
+        {!blog&&<>
+          <section className="panel"><h2>Variants, prices and inventory</h2>
+            <Rows items={form.variants} onChange={v=>field('variants',v)} label="variant"
+              empty={()=>({id:crypto.randomUUID(),label:'',sku:'',price:0,stock:0,compare:null})}
+              fields={ [['label','Size / colour / option'],['sku','SKU'],['price','Selling price (₹)','money'],['compare','Compare-at price (₹)','money'],['stock','Stock','number']] }/>
+          </section>
+          <section className="panel"><h2>Specifications and features</h2>
+            <Rows items={form.specs} onChange={v=>field('specs',v)} fields={ [['name','Specification'],['value','Value']] } label="specification"/>
+            <Field label="Features, one per line"><textarea value={form.features.join('\n')} onChange={e=>field('features',e.target.value.split('\n'))}/></Field>
+            <Rows items={form.faqs} onChange={v=>field('faqs',v)} fields={ [['question','Question'],['answer','Answer','rich']] } label="FAQ"/>
+          </section>
+        </>}
+        <section className="panel"><h2>{blog?'Featured image':'Product gallery'}</h2>
+          {blog?<SingleImage label="Choose featured image" item={form.featured} onChange={item=>field('featured',item)}/>:
+            <><GalleryFields images={form.images} onChange={value=>field('images',value)}/><VideoFields videos={form.videos||[]} onChange={value=>field('videos',value)}/></>}</section>
+      </div>
+      <div className="stack">
+        <section className="panel"><h2>{blog?'Publishing':'Catalog'}</h2>
+          <Field label="Status"><select aria-label="Status" value={form.status} onChange={e=>field('status',e.target.value)}>
+            {(blog?['draft','published','scheduled']:['draft','active','scheduled','archived']).map(value=><option key={value}>{value}</option>)}
+          </select></Field>
+          {form.status==='scheduled'&&<Field label="Publication time (your local time)" required type="datetime-local" value={localTime(form.publishAt)} onChange={e=>field('publishAt',e.target.value?new Date(e.target.value).toISOString():'')}/>}
+          <Field label="Category" value={form.category} list="admin-categories" required onChange={e=>field('category',e.target.value)}/>
+          <datalist id="admin-categories">{config.categories?.map(value=><option value={value} key={value}/>)}</datalist>
+          {!blog&&<><Field label="Collection" value={form.collection} list="admin-collections" onChange={e=>field('collection',e.target.value)}/>
+            <datalist id="admin-collections">{config.collections?.map(value=><option value={value} key={value}/>)}</datalist>
+            <label className="check"><input type="checkbox" checked={form.returnsEligible} onChange={e=>field('returnsEligible',e.target.checked)}/> Eligible for return</label></>}
+          {blog&&<Field label="Author" value={form.author} required onChange={e=>field('author',e.target.value)}/>}
+          <Field label="Tags, separated by comma" value={form.tags.join(',')} onChange={e=>field('tags',e.target.value.split(','))}/>
+          <Field label={blog?'Related articles':'Related products'}><select multiple size={5} value={form.related} onChange={e=>field('related',[...e.target.selectedOptions].map(option=>option.value))}>
+            {(related.data||[]).filter(row=>row._id!==form._id).map(row=><option value={row._id} key={row._id}>{row.title}</option>)}
+          </select></Field>
+        </section>
+        <section className="panel"><h2>Search & social</h2>
+          {[['title','SEO title',70],['description','Meta description',160],['canonical','Canonical HTTPS URL',500]].map(([key,label,max])=>
+            <Field key={key} label={label} maxLength={max} value={form.seo?.[key]||''} onChange={e=>field('seo',{...form.seo,[key]:e.target.value})}/>)}
+          <SingleImage label="Choose social image" item={form.seo?.social} onChange={item=>field('seo',{...form.seo,social:item})}/>
+        </section>
+        {sourceMode&&<p className="muted">HTML source is validated by the server on save.</p>}
+        <p className="muted" role="status">{draftStatus}</p>
+        <button>{busy?'Saving…':'Save '+(blog?'article':'product')}</button>
+      </div>
+    </div></fieldset></form>
+    {preview&&<div className="overlay"><section className="modal panel" role="dialog" aria-label="Page preview" aria-modal="true">
+      <button className="outline" onClick={()=>setPreview(null)}>Close preview</button>
+      {blog?<PostView item={preview} preview/>:<ProductView item={preview} preview/>}
+    </section></div>}
+  </>;
+}
+export function ContentEditor({blog=false}){
+  const {id}=useParams(),type=blog?'posts':'products';
+  const record=useLoad(id==='new'?null:`/admin/${type}/${id}`);
+  return id==='new'?<EditContent key={type+id} blog={blog} initial={blog?blankPost():blankProduct()} routeId={id}/>:
+    <Load record={record}>{data=><EditContent key={type+id} blog={blog} initial={data} routeId={id}/>}</Load>;
+}
+export function LibraryPage(){
+  const [open,setOpen]=useState(false),record=useLoad('/admin/media');
+  return <><Heading title="Media library"><button onClick={()=>setOpen(true)}>Upload or edit media</button></Heading>
+    <Load record={record}>{data=>data.length?<div className="media-grid">{data.map(item=><div className="panel" key={item._id}><Image image={item}/><p>{item.name}</p></div>)}</div>:<Empty>No photos yet.</Empty>}</Load>
+    {open&&<MediaPicker multiple onClose={()=>{setOpen(false);record.reload();}} onPick={()=>{setOpen(false);record.reload();}}/>}
+  </>;
+}
+function TaxonomyMedia({names,rows,onChange}){
+  const change=(name,patch)=>onChange([...rows.filter(r=>r.name!==name),{...(rows.find(r=>r.name===name)||{name}),...patch}]);
+  return <div className="stack">{[...new Set(names.map(n=>n.trim()).filter(Boolean))].map(name=>{const row=rows.find(r=>r.name===name)||{};return <div key={name} className="panel"><h3>{name}</h3><div className="field-grid"><SingleImage item={row.image} label="Choose tile image" onChange={image=>change(name,{image})}/><SingleImage item={row.banner} label="Choose page banner" onChange={banner=>change(name,{banner})}/></div><h3>Description</h3><RichEditor initial={row.description||''} onChange={value=>change(name,{description:value})}/></div>;})}</div>;
+}
+const settingsTabs={
+  categories:{title:'Categories',description:'Organize products by type and manage category images.',fields:['categories','categoryMedia'],icon:Layers},
+  collections:{title:'Collections',description:'Curate product groups and their storefront imagery.',fields:['collections','collectionMedia'],icon:Tags},
+  coupons:{title:'Coupons',description:'Manage discount codes, minimum spends and expiration.',fields:['coupons'],icon:Percent},
+  tax:{title:'Tax',description:'Configure the tax rate applied at checkout.',fields:['taxBps'],icon:Receipt},
+  delivery:{title:'Delivery',description:'Manage shipping zones, fees, COD and return window.',fields:['zones','cod','returnDays'],icon:Truck},
+  banners:{title:'Homepage banners',description:'Manage the storefront carousel and campaign links.',fields:['banners'],icon:PanelTop},
+  social:{title:'Contact & social',description:'Configure customer support and social channels.',fields:['social'],icon:MessageCircle},
+  policies:{title:'Help & policies',description:'Manage information and policy pages.',fields:['policies'],icon:FileText}
+};
+function SettingsForm({initial,section}){
+  const [form,setForm]=useState(initial),[message,setMessage]=useState({}),[busy,setBusy]=useState(false);
+  const {refreshConfig}=useStore(),tab=settingsTabs[section];
+  const field=(key,value)=>setForm(old=>({...old,[key]:value}));
+  async function save(event){
+    event.preventDefault();setBusy(true);setMessage({});
+    try{
+      const payload=Object.fromEntries(tab.fields.map(key=>[key,form[key]??(['categoryMedia','collectionMedia','coupons','zones','banners'].includes(key)?[]:{})]));
+      if(section==='categories'||section==='collections')payload[section]=[...new Set(payload[section].map(x=>x.trim()).filter(Boolean))];
+      const result=await request('/admin/settings/'+section,'PATCH',payload);
+      setForm(result);refreshConfig?.();setMessage({note:tab.title+' saved.'});
+    }catch(error){setMessage({error:error.message});}finally{setBusy(false);}
+  }
+  const taxonomy=section==='categories'||section==='collections',mediaKey=section==='categories'?'categoryMedia':'collectionMedia';
+  return <form onSubmit={save}><fieldset className="stack" disabled={busy}>
+    <Message {...message}/>
+    {taxonomy&&<><section className="panel"><h2>{tab.title} list</h2><Field label={tab.title+' · one per line'}><textarea rows={4} value={(form[section]||[]).join('\n')} onChange={e=>field(section,e.target.value.split('\n'))}/></Field><p className="muted">Use the same name in each product to include it in this group.</p></section>
+    <section className="panel"><h2>Images & banners</h2><TaxonomyMedia names={form[section]||[]} rows={form[mediaKey]||[]} onChange={v=>field(mediaKey,v)}/></section></>}
+    {section==='banners'&&<section className="panel"><h2>Carousel banners</h2>{(form.banners||[]).map((b,i)=>{const change=(key,value)=>field('banners',form.banners.map((x,j)=>i===j?{...x,[key]:value}:x));return <div key={i} className="panel"><SingleImage label="Upload banner image" item={b.image} onChange={v=>change('image',v)}/><Field label="Headline" value={b.title} onChange={e=>change('title',e.target.value)}/><h3>Description</h3><RichEditor initial={b.description||''} onChange={value=>change('description',value)}/><Field label="Internal link (e.g. /shop)" value={b.link} onChange={e=>change('link',e.target.value)}/><button type="button" className="text" onClick={()=>field('banners',form.banners.filter((_,j)=>i!==j))}>Remove banner</button></div>;})}<button type="button" className="outline" disabled={(form.banners||[]).length>=8} onClick={()=>field('banners',[...(form.banners||[]),{title:'',description:'',link:'/shop',image:null}])}>Add banner</button></section>}
+    {section==='social'&&<section className="panel"><h2>Contact and social channels</h2>{['email','phone','hours','address','whatsapp','instagram','facebook','youtube'].map(key=><Field key={key} label={key==='whatsapp'?'WhatsApp number with country code':key} value={form.social?.[key]||''} onChange={e=>field('social',{...form.social,[key]:e.target.value})}/>)}</section>}
+    {section==='policies'&&<section className="panel"><h2>Help and policy pages</h2><p>Enter your actual store terms and support information before launch.</p>{['help','faq','terms','privacy','shipping','returns'].map(key=><section className="policy-editor" key={key}><h3>{key==='faq'?'Legacy FAQ content (used only when no FAQ questions are entered)':nice(key)}</h3><RichEditor initial={form.policies?.[key]||''} onChange={value=>field('policies',{...form.policies,[key]:value})}/></section>)}<h2>FAQ questions & answers</h2><Rows items={form.policies?.faqItems||[]} onChange={faqItems=>field('policies',{...form.policies,faqItems})} fields={ [['question','Question'],['answer','Answer','rich']] } label="FAQ" empty={()=>({id:crypto.randomUUID(),question:'',answer:''})}/></section>}
+    {section==='tax'&&<section className="panel"><h2>Checkout tax</h2><Field label="Tax percent" type="number" min="0" max="100" step="0.01" value={form.taxBps/100} onChange={e=>field('taxBps',Math.round(Number(e.target.value)*100))}/><p className="muted">This is a store-wide rate. Configure the rate applicable to your store and products.</p></section>}
+    {section==='delivery'&&<section className="panel"><h2>Shipping & returns</h2>
+      <Field label="Return window in days" type="number" min="1" max="365" value={form.returnDays} onChange={e=>field('returnDays',Number(e.target.value))}/>
+      <label className="check"><input type="checkbox" checked={form.cod} onChange={e=>field('cod',e.target.checked)}/> Enable cash on delivery</label>
+      <p className="muted">The longest matching postcode prefix wins. Use a blank prefix for a default zone. Enable COD above and in the matching delivery zone.</p>
+      <Rows items={form.zones||[]} onChange={value=>field('zones',value)} label="zone" empty={{name:'',prefix:'',fee:0,freeAbove:null,cod:false,deliveryMinDays:3,deliveryMaxDays:5}}
+        fields={ [['name','Zone name'],['prefix','Postcode prefix'],['fee','Delivery fee (₹)','money'],['freeAbove','Free shipping above (₹)','money'],['deliveryMinDays','Earliest delivery (calendar days)','number'],['deliveryMaxDays','Latest delivery (calendar days)','number'],['cod','Allow COD','checkbox']] }/>
+    </section>}
+    {section==='coupons'&&<section className="panel"><h2>Discount codes</h2><p className="muted">Fixed discounts use paise in the amount field. Percentage discounts use whole percentages.</p>
+      <Rows items={form.coupons||[]} onChange={value=>field('coupons',value)} label="coupon" empty={{code:'',type:'fixed',amount:0,minimum:0,active:false}}
+        fields={ [['code','Code'],['type','Discount type','select'],['amount','Amount','number'],['minimum','Minimum subtotal (₹)','money'],['expiresAt','Expires (local time)','datetime-local'],['active','Active coupon','checkbox']] }/>
+    </section>}<div className="admin-save"><button>{busy?'Saving…':'Save '+tab.title.toLowerCase()}</button></div>
+  </fieldset></form>;
+}
+export function SettingsPage({section}){
+  const {user}=useStore(),record=useLoad(section&&user.role==='admin'?'/admin/settings':null);
+  if(user.role!=='admin')return <Empty>Administrator access required.</Empty>;
+  if(!section)return <><Heading title="Store settings"/><div className="settings-cards">{Object.entries(settingsTabs).map(([key,{title,description,icon:Icon}])=><Link className="panel settings-card" to={'/admin/'+key} key={key}><div className="metric-icon"><Icon size={22}/></div><h2>{title}</h2><p>{description}</p></Link>)}</div></>;
+  const tab=settingsTabs[section];
+  return <><p className="breadcrumb"><Link to="/admin/settings">Store settings</Link> / {tab.title}</p><div className="admin-overview-title"><div><h1>{tab.title}</h1><p>{tab.description}</p></div></div><Load record={record}>{data=><SettingsForm key={section} initial={data} section={section}/>}</Load></>;
+}
+export function People(){
+  const record=useLoad('/admin/users'),{user}=useStore(),[message,setMessage]=useState({}),[busy,setBusy]=useState('');
+  async function update(id,role){
+    setBusy(id);setMessage({});
+    try{await request('/admin/users/'+id,'PATCH',{role});record.reload();setMessage({note:'Role saved.'});}
+    catch(error){setMessage({error:error.message});}finally{setBusy('');}
+  }
+  return <><Heading title="People & permissions"/><Message {...message}/><Load record={record}>{rows=><div className="table-wrap"><table>
+    <thead><tr><th>Name</th><th>Email</th><th>Role</th></tr></thead><tbody>{rows.map(row=><tr key={row._id}><td>{row.name}</td><td>{row.email||row.phone||'—'}</td>
+      <td><select aria-label={'Role for '+row.name} disabled={row._id===user.id||busy===row._id} value={row.role} onChange={e=>update(row._id,e.target.value)}>
+        {['customer','staff','editor','admin'].map(role=><option key={role}>{role}</option>)}
+      </select></td></tr>)}</tbody></table></div>}</Load></>;
+}
+export function Activity(){
+  const record=useLoad('/admin/audit');
+  return <><Heading title="Inventory and order activity"/><Load record={record}>{rows=>rows.length?<div className="table-wrap"><table>
+    <thead><tr><th>Event</th><th>Record</th><th>Time</th><th>Details</th></tr></thead><tbody>{rows.map(row=><tr key={row._id}><td>{nice(row.type)}</td>
+      <td>{row.entity||'—'}</td><td>{new Date(row.createdAt).toLocaleString()}</td><td>{JSON.stringify(row.detail)}</td></tr>)}</tbody>
+  </table></div>:<Empty>No activity yet.</Empty>}</Load></>;
+}
+
+export function Inquiries(){const record=useLoad('/admin/inquiries'),[message,setMessage]=useState({});async function update(row){try{await request('/admin/inquiries/'+row._id,'PATCH',{status:row.status==='resolved'?'new':'resolved'});record.reload();}catch(e){setMessage({error:e.message});}}return <><Heading title="Support inbox"/><Message {...message}/><Load record={record}>{rows=>rows.length?<div className="stack">{rows.map(row=><article className="panel" key={row._id}><div className="section-head"><h3>{row.name}</h3><span>{dateTime(row.createdAt)} IST · {row.status}</span></div><p><a href={'mailto:'+row.email}>{row.email}</a> · {row.phone}</p><p style={{whiteSpace:'pre-wrap'}}>{row.message}</p><button className="outline" onClick={()=>update(row)}>{row.status==='resolved'?'Reopen':'Mark resolved'}</button></article>)}</div>:<Empty>No inquiries yet.</Empty>}</Load></>;}

@@ -1,0 +1,148 @@
+import express from 'express';
+import {razorpayDetails,razorpayPrefill} from './payment-details.js';
+import {createHmac,timingSafeEqual} from 'node:crypto';
+import {Order} from './models.js';
+import {env,fail,origin,txn,hash} from './core.js';
+import {notice} from './notify.js';
+import {deliveryEstimate} from './delivery.js';
+export const razorpayEnabled=Boolean(env.RAZORPAY_KEY_ID&&env.RAZORPAY_KEY_SECRET);
+const event=(status,note='')=>({status,actor:'razorpay',at:new Date(),note});
+const reference=order=>'sd-'+String(order._id);
+const valid=(id,prefix)=>typeof id==='string'&&new RegExp('^'+prefix+'_[A-Za-z0-9]+$').test(id);
+async function api(path,method='GET',body,extraHeaders={}){
+  if(!razorpayEnabled)fail(503,'Razorpay is not configured.');
+  try{
+    const base=env.NODE_ENV==='test'&&env.RAZORPAY_TEST_BASE?env.RAZORPAY_TEST_BASE:'https://api.razorpay.com/v1';
+    const result=await fetch(base+path,{method,headers:{Authorization:'Basic '+Buffer.from(env.RAZORPAY_KEY_ID+':'+env.RAZORPAY_KEY_SECRET).toString('base64'),'Content-Type':'application/json',...extraHeaders},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(12000),redirect:'error'});
+    if(!result.ok)throw Error('Provider HTTP '+result.status);
+    return await result.json();
+  }catch(e){console.error('Razorpay API:',e.message);fail(502,'Payment service is temporarily unavailable. Retry from your order.');}
+}
+async function findLink(order){
+  if(order.razorpayLink)return api('/payment_links/'+encodeURIComponent(order.razorpayLink));
+  const result=await api('/payment_links?reference_id='+encodeURIComponent(reference(order)));
+  if(!Array.isArray(result.payment_links))fail(502,'Payment lookup failed.');
+  const matching=result.payment_links.filter(row=>row.reference_id===reference(order));
+  if(matching.length>1)fail(409,'Multiple payment references. Contact support.');
+  return matching.length?api('/payment_links/'+encodeURIComponent(matching[0].id)):null;
+}
+export function validateLink(order,link){
+  if(!valid(link?.id,'plink')||link.reference_id!==reference(order)||link.currency!=='INR'||link.amount!==order.amounts.total||link.accept_partial!==false||(order.razorpayLink&&order.razorpayLink!==link.id))fail(409,'Payment reference or amount does not match.');
+  return true;
+}
+async function sync(order,link,releaseStock){
+  validateLink(order,link);
+  let payment=null;
+  if(link.status==='paid'){
+    if(link.amount_paid!==order.amounts.total)fail(409,'Paid amount does not match.');
+    const captured=(link.payments||[]).filter(p=>valid(p.payment_id,'pay'));
+    if(captured.length!==1)fail(409,'Payment reference is unavailable. Contact support.');
+    payment=await api('/payments/'+captured[0].payment_id);
+    if(payment.id!==captured[0].payment_id||payment.status!=='captured'||payment.amount!==order.amounts.total||payment.currency!=='INR'||(link.order_id&&payment.order_id!==link.order_id))fail(409,'Payment capture has not been verified.');
+  }
+  await txn(async session=>{
+    const current=await Order.findOne({_id:order._id,method:'razorpay'}).session(session);
+    if(!current)return;
+    validateLink(current,link);
+    current.razorpayLink=link.id;
+    if(payment&&['awaiting','expired','cancelled'].includes(current.payment)){
+      const late=current.payment!=='awaiting';current.razorpayPayment=payment.id;current.payment='paid';current.paidAt=new Date();current.paymentDetails=razorpayDetails(payment);
+      if(!late){current.fulfillment='confirmed';current.deliveryEstimate=deliveryEstimate(current.amounts,current.paidAt);}
+      current.timeline.push(event(late?'late_payment_requires_refund':'confirmed'));
+      await notice(current,late?'payment_received_contact_support':'order_confirmed',session);
+    }else if(['expired','cancelled'].includes(link.status)&&link.amount_paid===0&&current.payment==='awaiting'){
+      await releaseStock(current,session);current.payment=link.status;current.fulfillment='cancelled';current.timeline.push(event('checkout_'+link.status));await notice(current,'checkout_'+link.status,session);
+    }
+    await current.save({session});
+  });
+  return Order.findById(order._id);
+}
+export async function openRazorpay(order,releaseStock){
+  if(order.payment!=='awaiting')return {order};
+  let link=await findLink(order);
+  if(!link&&Date.now()<+order.expiresAt-60000){
+    try{link=await api('/payment_links','POST',{amount:order.amounts.total,currency:'INR',accept_partial:false,reference_id:reference(order),expire_by:Math.floor(+order.expiresAt/1000),description:'SolveraDerma order '+String(order._id),customer:{name:order.address.name,...(order.email?{email:order.email}:{}),contact:order.address.phone},notify:{sms:false,email:false},reminder_enable:false,callback_url:origin+'/account/orders/'+order._id,callback_method:'get',...(razorpayPrefill(order.paymentChoice)?{options:razorpayPrefill(order.paymentChoice)}:{})});}
+    catch(error){link=await findLink(order);if(!link)throw error;}
+  }
+  if(!link)return {order};
+  const fresh=await sync(order,link,releaseStock);
+  if(fresh.payment==='awaiting'&&link.status==='created'){
+    const url=new URL(link.short_url);
+    if(url.protocol!=='https:'||!['rzp.io','rzp.in','razorpay.com'].some(domain=>url.hostname===domain||url.hostname.endsWith('.'+domain)))fail(502,'Invalid payment link.');
+    return {order:fresh,url:url.href};
+  }
+  return {order:fresh};
+}
+export async function refreshRazorpay(order,releaseStock,{cancel=false}={}){
+  let link=await findLink(order);
+  if(!link){
+    // Allow uncertain create requests to settle and only free inventory after expiry plus a grace period.
+    if(Date.now()<+order.expiresAt+120000){if(cancel)fail(409,'No confirmed payment link yet. Retry after the checkout expires.');return order;}
+    await txn(async session=>{const current=await Order.findOne({_id:order._id,method:'razorpay',payment:'awaiting',razorpayLink:null,expiresAt:{$lte:new Date(Date.now()-120000)}}).session(session);if(!current)return;await releaseStock(current,session);current.payment='expired';current.fulfillment='cancelled';current.timeline.push(event('checkout_expired'));await current.save({session});await notice(current,'checkout_expired',session);});
+    return Order.findById(order._id);
+  }
+  validateLink(order,link);
+  if(cancel&&link.status==='created'){
+    try{link=await api('/payment_links/'+link.id+'/cancel','POST');}catch{link=await api('/payment_links/'+link.id);}
+  }
+  if(cancel&&!['expired','cancelled','paid'].includes(link.status))fail(409,'Cancellation is not confirmed. Try again.');
+  return sync(order,link,releaseStock);
+}
+export function razorpayWebhook(app,releaseStock){
+  app.post('/api/webhooks/razorpay',express.raw({type:'application/json',limit:'256kb'}),async(req,res)=>{
+    if(!razorpayEnabled||!env.RAZORPAY_WEBHOOK_SECRET)fail(404,'Webhook disabled.');
+    if(!Buffer.isBuffer(req.body))fail(400,'Expected JSON body.');
+    const signature=req.get('X-Razorpay-Signature')||'';
+    const expected=createHmac('sha256',env.RAZORPAY_WEBHOOK_SECRET).update(req.body).digest('hex');
+    if(!/^[a-f0-9]{64}$/i.test(signature)||!timingSafeEqual(Buffer.from(signature,'hex'),Buffer.from(expected,'hex')))fail(400,'Invalid webhook signature.');
+    let evt;try{evt=JSON.parse(req.body.toString());}catch{fail(400,'Invalid webhook JSON.');}
+    if(['payment_link.paid','payment_link.expired','payment_link.cancelled'].includes(evt.event)){
+      const pl=evt.payload?.payment_link?.entity,ref=pl?.reference_id||'';
+      if(/^sd-[a-f0-9]{24}$/.test(ref)&&valid(pl.id,'plink')){
+        const order=await Order.findOne({_id:ref.slice(3),method:'razorpay'});
+        if(order)await sync(order,await api('/payment_links/'+pl.id),releaseStock);
+      }
+    }
+    res.json({received:true});
+  });
+}
+export async function verifyRazorpayRefund(order,refundId){
+  if(!valid(refundId,'rfnd')||!valid(order.razorpayPayment,'pay'))fail(400,'Enter a Razorpay refund ID.');
+  const refund=await api('/payments/'+order.razorpayPayment+'/refunds/'+refundId);
+  if(refund.id!==refundId||refund.payment_id!==order.razorpayPayment||refund.status!=='processed'||refund.currency!=='INR'||refund.amount!==order.amounts.total)fail(409,'A processed full refund matching this payment is required.');
+  return refund;
+}
+
+// An admin must authorize a full refund after cancellation or received return.
+// The same attempt always reuses the same provider idempotency key.
+export async function refundRazorpay(order){
+  if(!valid(order.razorpayPayment,'pay')||!order.refundAttempt)fail(409,'Razorpay payment reference unavailable.');
+  const paymentId=order.razorpayPayment,receipt='sd-'+String(order._id)+'-'+order.refundAttempt;
+  let refund;
+  if(order.refundId)refund=await api('/payments/'+paymentId+'/refunds/'+order.refundId);
+  else if(Date.now()-+order.refundAttemptedAt<23*3600000){
+    refund=await api('/payments/'+paymentId+'/refund','POST',{amount:order.amounts.total,speed:'normal',receipt},{'X-Refund-Idempotency':hash(receipt).slice(0,32)});
+  }else{
+    const found=await api('/payments/'+paymentId+'/refunds?count=100');
+    refund=found.items?.find(row=>row.receipt===receipt);
+    if(!refund)fail(409,'Check the refund in Razorpay dashboard before retrying.');
+  }
+  if(!valid(refund?.id,'rfnd')||refund.payment_id!==paymentId||refund.currency!=='INR'||refund.amount!==order.amounts.total||!['pending','processed','failed'].includes(refund.status))fail(409,'Razorpay refund could not be verified.');
+  await txn(async session=>{
+    const current=await Order.findOne({_id:order._id,method:'razorpay',payment:'paid',razorpayPayment:paymentId,refundAttempt:order.refundAttempt,refund:{$in:['requesting','pending']}}).session(session);
+    if(!current||current.refundId&&current.refundId!==refund.id)return;
+    const next=refund.status==='processed'?'succeeded':refund.status;
+    const changed=current.refund!==next;
+    current.refundId=refund.id;current.refund=next;current.refundUpdated=new Date();
+    if(next==='succeeded'){current.payment='refunded';current.timeline.push(event('refunded'));await notice(current,'refund_confirmed',session);}
+    else if(changed){current.timeline.push(event('refund_'+next));await notice(current,'refund_'+next,session);}
+    await current.save({session});
+  });
+}
+
+export async function backfillRazorpayDetails(order){
+  if(!valid(order.razorpayPayment,'pay'))return;
+  const payment=await api('/payments/'+order.razorpayPayment);
+  if(payment.id!==order.razorpayPayment||!['captured','refunded'].includes(payment.status)||payment.amount!==order.amounts.total||payment.currency!=='INR')return;
+  await Order.updateOne({_id:order._id,paymentDetails:null,razorpayPayment:payment.id},{$set:{paymentDetails:razorpayDetails(payment)}});
+}

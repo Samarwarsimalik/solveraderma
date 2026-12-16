@@ -1,0 +1,83 @@
+import {uniqueFaqs} from '../shared/commerce.js';
+import React,{lazy,Suspense,useEffect,useState} from 'react';
+import {createRoot} from 'react-dom/client';
+import {BrowserRouter,Link,NavLink,Route,Routes,useLocation,useNavigate} from 'react-router-dom';
+import {Leaf,Heart,ShoppingBag,UserRound,Search,Headphones,Camera,Users,Play,Mail,MessageCircle,Menu,X,ChevronDown,Phone,MapPin,Send} from 'lucide-react';
+import {Store,useStore} from './state';
+import {Detail,Home,Shop,TaxonomyPage} from './shop';
+import {AccountLayout,Addresses,Auth,Cart,Checkout,OrderDetail,OrderHistory,PrintInvoice,Profile,Wishlist,Notifications} from './customer';
+import {Empty,Message,Heading,Rich,Field} from './ui';
+import {request} from './api';
+import './styles.css';
+
+const Admin=lazy(()=>import('./admin-routes.jsx'));
+const account=Component=><AccountLayout><Component/></AccountLayout>;
+const pages={help:'Contact',faq:'Frequently asked questions',terms:'Terms & conditions',privacy:'Privacy policy',shipping:'Shipping & delivery',returns:'Returns & refunds'};
+function ContactForm({social}){
+  const {user}=useStore(),[busy,setBusy]=useState(false),[message,setMessage]=useState({});
+  async function send(e){e.preventDefault();const form=e.currentTarget;setBusy(true);setMessage({});try{const result=await request('/contact','POST',Object.fromEntries(new FormData(form)));setMessage({note:'Message received. Your reference is '+result.id.slice(-8).toUpperCase()+'.'});form.reset();}catch(err){setMessage({error:err.message});}finally{setBusy(false);}}
+  return <section className="contact-layout section"><div className="contact-info"><h2>Let's talk about your order or query.</h2><p>Our support team can help with store questions, orders and delivery.</p>
+    {social.email&&<a className="contact-method" href={'mailto:'+social.email}><Mail size={23}/><div><strong>Email us</strong><span>{social.email}</span></div></a>}
+    {social.phone&&<a className="contact-method" href={'tel:'+social.phone.replace(/[^+0-9]/g,'')}><Phone size={23}/><div><strong>Call us</strong><span>{social.phone}</span>{social.hours&&<small>{social.hours}</small>}</div></a>}
+    {social.address&&<div className="contact-method"><MapPin size={23}/><div><strong>Business address</strong><span>{social.address}</span></div></div>}
+    {social.whatsapp&&<a className="contact-method" href={'https://wa.me/'+social.whatsapp.replace(/\D/g,'')} target="_blank" rel="noreferrer"><MessageCircle size={23}/><div><strong>WhatsApp</strong><span>Chat with customer support</span></div></a>}
+    <Link className="button outline" to="/account/orders">Track an order</Link></div>
+    <form className="panel contact-form" onSubmit={send}><h2>Send us a message</h2><Message {...message}/><fieldset disabled={busy}><Field label="Full name" name="name" required maxLength={80} defaultValue={user?.name||''}/><Field label="Email address" name="email" required type="email" defaultValue={user?.email||''}/><Field label="Phone number" name="phone" required type="tel" defaultValue={user?.phone||''} maxLength={20} placeholder="+91 98765 43210"/><Field label="Message"><textarea required name="message" rows={5} maxLength={3000} placeholder="How can we help?"/></Field><button><Send size={18}/>{busy?'Sending…':'Send message'}</button></fieldset></form></section>;
+}
+function Support({kind}){
+  const {config}=useStore(),social=config.social||{},policies=config.policies||{};
+  const defaults=[['How can I track my order?','Sign in and open My orders to search your order reference and see its latest status.'],['How is delivery calculated?','Your postcode determines delivery fees and the expected delivery date when a zone estimate is configured.'],['How can I request a return?','Open the delivered order in your account to check return eligibility.']];
+  const configured=uniqueFaqs(policies.faqItems),legacy=typeof policies.faq==='string'&&policies.faq.replace(/<[^>]*>/g,'').replace(/&nbsp;/g,' ').trim();
+  const faqs=configured.length?configured:legacy?[]:defaults.map(([question,answer])=>({question,answer}));
+  return <section className="support-page support-refresh"><p className="breadcrumb"><Link to="/">Home</Link> / {pages[kind]}</p><Heading title={pages[kind]}/>
+    {(kind==='faq'?!configured.length&&legacy:(policies[kind]||kind!=='help'))&&<div className="panel policy">{policies[kind]?<Rich html={policies[kind]}/>:<p>Current store policy has not been provided. Contact the store for details.</p>}</div>}
+    {kind==='faq'&&faqs.length>0&&<section className="faq-section">{faqs.map((row,i)=><details className="faq-card" key={i}><summary>{row.question}<ChevronDown size={19}/></summary><Rich html={row.answer}/></details>)}</section>}
+    {kind==='help'&&<ContactForm social={social}/>}
+  </section>;
+}
+function Layout(){
+  const {user,cart,error,config}=useStore(),location=useLocation(),navigate=useNavigate();
+  const [query,setQuery]=useState(''),[mobile,setMobile]=useState(false);
+  const social=config.social||{},admin=location.pathname.startsWith('/admin');
+  useEffect(()=>{window.scrollTo(0,0);setMobile(false);},[location.pathname,location.search]);
+  const search=e=>{e.preventDefault();navigate('/shop?q='+encodeURIComponent(query));};
+  return <>
+    {!admin&&<header className="site-header"><div className="top-strip"><span>Advance Skincare Solution</span><Link to="/account/orders">Track order</Link><Link to="/help">Contact</Link></div>
+    <div className="wrap header-row main-header">
+      <Link className="brand" to="/"><Leaf size={26} aria-hidden="true"/><span className="brand-text">Solvera<span className="brand-accent">Derma</span><small>Advance Skincare Solution</small></span></Link>
+      <form className="header-search" onSubmit={search}><Search size={20}/><input aria-label="Search products" placeholder="Search products, collections and more" value={query} onChange={e=>setQuery(e.target.value)}/><button type="submit" aria-label="Search"><Search size={18}/></button></form>
+      <nav aria-label="Account navigation" className="quick-links">
+        <NavLink to="/help"><Headphones size={21}/><span>Help</span></NavLink><NavLink to="/wishlist"><Heart size={21}/><span>Saved</span></NavLink>
+        <NavLink to={user?'/account':'/login'}><UserRound size={21}/><span>{user?'Profile':'Sign in'}</span></NavLink>
+        <NavLink className="bag" to="/cart"><ShoppingBag size={21}/><span>{cart.reduce((sum,row)=>sum+row.quantity,0)}</span></NavLink>
+        {user&&user.role!=='customer'&&<NavLink to="/admin">Admin</NavLink>}
+      </nav><button className="menu-toggle outline" aria-label="Toggle navigation" onClick={()=>setMobile(!mobile)}>{mobile?<X/>:<Menu/>}</button>
+    </div><nav className={'wrap category-nav '+(mobile?'open':'')} aria-label="Main navigation"><NavLink to="/">Home</NavLink><NavLink to="/shop">Shop all</NavLink>
+      <div className="nav-dropdown"><Link to="/categories">Categories <ChevronDown size={15}/></Link><div className="nav-menu">{(config.categories||[]).map(name=><Link key={name} to={'/shop?category='+encodeURIComponent(name)}>{name}</Link>)}</div></div>
+      <div className="nav-dropdown"><Link to="/collections">Collections <ChevronDown size={15}/></Link><div className="nav-menu">{(config.collections||[]).map(name=><Link key={name} to={'/shop?collection='+encodeURIComponent(name)}>{name}</Link>)}</div></div>
+      <NavLink to="/journal">Journal</NavLink><NavLink to="/help">Contact</NavLink>
+    </nav></header>}
+    {admin&&<header className="admin-topbar"><div className="wrap admin-topbar-inner"><Link className="brand" to="/admin"><Leaf size={26}/><span className="brand-text">Solvera<span className="brand-accent">Derma</span><small>Advance Skincare Solution</small></span></Link><span className="admin-topbar-label">Admin workspace</span><div className="actions"><Link className="button outline" to="/">View store</Link><Link className="admin-profile-link" to="/account"><UserRound size={20}/><span>Account</span></Link></div></div></header>}
+    <main className={'wrap '+(admin?'workspace-wrap':'')}>
+      <Message error={error}/>
+      <Suspense fallback={<p role="status">Loading workspace…</p>}><Routes>
+        <Route path="/" element={<Home/>}/><Route path="/shop" element={<Shop/>}/><Route path="/shop/:slug" element={<Detail/>}/>
+        <Route path="/categories" element={<TaxonomyPage/>}/><Route path="/collections" element={<TaxonomyPage collection/>}/>
+        <Route path="/journal" element={<Shop blog/>}/><Route path="/journal/:slug" element={<Detail blog/>}/>
+        <Route path="/wishlist" element={<Wishlist/>}/><Route path="/cart" element={<Cart/>}/><Route path="/checkout" element={<Checkout/>}/><Route path="/login" element={<Auth/>}/>
+        <Route path="/account" element={account(Profile)}/><Route path="/account/addresses" element={account(Addresses)}/><Route path="/account/notifications" element={account(Notifications)}/>
+        <Route path="/account/orders" element={account(OrderHistory)}/><Route path="/account/orders/:id" element={account(OrderDetail)}/><Route path="/account/orders/:id/invoice" element={<PrintInvoice/>}/><Route path="/admin/orders/:id/invoice" element={<PrintInvoice admin/>}/>
+        {Object.keys(pages).map(kind=><Route key={kind} path={'/'+kind} element={<Support kind={kind}/>}/>)}
+        <Route path="/admin/*" element={<Admin/>}/>
+        <Route path="*" element={<Empty>Page not found. <Link to="/">Return home</Link></Empty>}/>
+      </Routes></Suspense>
+    </main>
+    {!admin&&<footer className="site-footer"><div className="wrap footer-grid"><div><Link className="brand" to="/"><span className="brand-text">Solvera<span className="brand-accent">Derma</span><small>Advance Skincare Solution</small></span></Link><p>Discover skincare products and build your everyday routine.</p><div className="social-links">{[['instagram',Camera],['facebook',Users],['youtube',Play]].map(([key,Icon])=>social[key]&&<a key={key} href={social[key]} target="_blank" rel="noreferrer" aria-label={key}><Icon size={21}/><span>{key[0].toUpperCase()+key.slice(1)}</span></a>)}{social.email&&<a href={'mailto:'+social.email} aria-label="Email"><Mail size={21}/></a>}{social.whatsapp&&<a href={'https://wa.me/'+social.whatsapp.replace(/\D/g,'')} target="_blank" rel="noreferrer" aria-label="WhatsApp"><MessageCircle size={21}/></a>}</div></div>
+      <div><h3>Explore</h3><Link to="/shop">Shop all</Link><Link to="/categories">Categories</Link><Link to="/collections">Collections</Link><Link to="/journal">Journal</Link></div>
+      <div><h3>Customer care</h3><Link to="/help">Contact</Link><Link to="/faq">FAQs</Link><Link to="/account/orders">Track an order</Link><Link to="/shipping">Shipping</Link><Link to="/returns">Returns</Link></div>
+      <div><h3>Information</h3><Link to="/terms">Terms & conditions</Link><Link to="/privacy">Privacy policy</Link><Link to="/account/notifications">Email preferences</Link></div>
+    </div><div className="wrap footer-bottom">© {new Date().getFullYear()} SolveraDerma</div></footer>}
+    {social.whatsapp&&!admin&&<a className="whatsapp-float" href={'https://wa.me/'+social.whatsapp.replace(/\D/g,'')+'?text='+encodeURIComponent('Hello SolveraDerma, I need assistance.')} target="_blank" rel="noreferrer" aria-label="Chat on WhatsApp"><MessageCircle size={26}/></a>}
+  </>;
+}
+createRoot(document.getElementById('root')).render(<BrowserRouter><Store><Layout/></Store></BrowserRouter>);

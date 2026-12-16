@@ -1,0 +1,360 @@
+import React,{useEffect,useState} from 'react';
+import {paymentChoices,paymentLabel,gatewayLabel,paymentReference} from '../shared/commerce.js';
+import {Link,NavLink,useLocation,useNavigate,useParams} from 'react-router-dom';
+import {CreditCard,Smartphone,MapPin,Truck,UserRound,Heart,Bell,Headphones,LogOut,Camera} from 'lucide-react';
+import {request,money,nice} from './api';
+import {useStore} from './state';
+import {AddressForm,emptyAddress} from './location';
+import {AccountRequired,Empty,Field,Heading,Image,Load,Message,useLoad} from './ui';
+import {Cards} from './shop';
+
+export function Auth(){
+  const {hydrate,user,config,ready}=useStore(),location=useLocation(),navigate=useNavigate();
+  const [mode,setMode]=useState('login'),[codeStep,setCodeStep]=useState(false),[email,setEmail]=useState(''),[phone,setPhone]=useState(''),[message,setMessage]=useState({}),[busy,setBusy]=useState(false);
+  const googleResult=new URLSearchParams(location.search).get('google');
+  const googleError=googleResult==='connect'?'This email already has an account. Sign in normally, then connect Google in My details.':googleResult==='cancelled'?'Google sign-in was cancelled.':googleResult==='failed'?'Google sign-in could not be completed. Please try again.':'';
+  async function startGoogle(){
+    setBusy(true);setMessage({});
+    try{const result=await request('/auth/google/start','POST',{returnTo:location.state?.from});window.location.assign(result.url);}
+    catch(error){setMessage({error:error.message});setBusy(false);}
+  }
+  function choose(next){setMode(next);setCodeStep(false);setMessage({});}
+  async function submit(event){
+    event.preventDefault();const input=Object.fromEntries(new FormData(event.currentTarget));
+    setMessage({});setBusy(true);
+    try{
+      if(mode==='phone'){
+        if(!codeStep){const result=await request('/auth/phone/start','POST',{...input,phone});setCodeStep(true);setMessage({note:result.demoCode?'Development code: '+result.demoCode:'Enter the SMS code sent to your phone.'});}
+        else{const profile=await request('/auth/phone/verify','POST',{...input,phone});await hydrate(profile,true);const from=location.state?.from;navigate(typeof from==='string'&&/^\/(?!\/)[^\\]*$/.test(from)?from:'/account',{replace:true});}
+      }else if(mode==='login'||(mode==='register'&&codeStep)){
+        const profile=await request(mode==='login'?'/auth/login':'/auth/verify','POST',{...input,email});
+        await hydrate(profile,true);
+        const from=location.state?.from;
+        navigate(typeof from==='string'&&/^\/(?!\/)[^\\]*$/.test(from)?from:'/account',{replace:true});
+      }else if(mode==='reset'&&codeStep){
+        await request('/auth/reset/confirm','POST',{...input,email});
+        choose('login');setMessage({note:'Password updated. Sign in with your new password.'});
+      }else{
+        const result=await request(mode==='register'?'/auth/register':'/auth/reset','POST',{...input,email});
+        setCodeStep(true);setMessage({note:result.demoCode?'Development code: '+result.demoCode:'If the account is eligible, a code will arrive by email.'});
+      }
+    }catch(error){setMessage({error:error.message});}
+    finally{setBusy(false);}
+  }
+  if(!ready)return <p>Loading account…</p>;
+  if(user)return <Empty><Link to="/account">Open your account</Link></Empty>;
+  return <div className="auth panel"><Heading title={mode==='login'?'Sign in':mode==='register'?'Create an account':mode==='phone'?'Continue with mobile number':'Reset password'}/>
+    <Message error={message.error||googleError} note={message.note}/>
+    {config.google&&!codeStep&&mode!=='reset'&&mode!=='phone'&&<div className="google-auth"><button type="button" className="outline google-button" disabled={busy} onClick={startGoogle}><span className="google-mark" aria-hidden="true">G</span> Continue with Google</button><div className="auth-divider"><span>or continue with email</span></div></div>}
+    {mode!=='phone'&&!codeStep&&config.phoneAuth&&<button className="outline phone-auth" onClick={()=>choose('phone')}><Smartphone size={18}/> Continue with mobile number</button>}
+    <form onSubmit={submit} key={mode+(codeStep?'-code':'')}>
+      <fieldset disabled={busy}>{mode==='phone'?<><Field label="Mobile number" name="phone" type="tel" autoComplete="tel" required value={phone} readOnly={codeStep} onChange={e=>setPhone(e.target.value)} placeholder="+91 or 10-digit mobile"/>{!codeStep&&<Field label="Name (for new accounts)" name="name" autoComplete="name" maxLength={80}/>}</>:<Field label="Email" name="email" type="email" autoComplete="email" required value={email} readOnly={codeStep} onChange={e=>setEmail(e.target.value)}/>}
+        {mode==='register'&&!codeStep&&<><Field label="Name" name="name" autoComplete="name" required/><label className="check"><input name="marketing" type="checkbox"/> Email me about new products and collections</label></>}
+        {codeStep&&<Field label={mode==='phone'?'SMS code':'Email code'} name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" required/>}
+        {(mode==='login'||mode==='register'&&!codeStep||mode==='reset'&&codeStep)&&<Field label={mode==='login'?'Password':'New password'} name="password" type="password"
+          autoComplete={mode==='login'?'current-password':'new-password'} minLength={12} maxLength={128} required/>}
+        <button>{busy?'Please wait…':mode==='login'?'Sign in':codeStep?'Verify code':mode==='phone'?'Send SMS code':'Email me a code'}</button>
+      </fieldset>
+    </form>
+    <div className="actions">{mode==='login'?<><button className="text" disabled={busy} onClick={()=>choose('register')}>Create an account</button>
+      <button className="text" disabled={busy} onClick={()=>choose('reset')}>Forgot password?</button></>:
+      <button className="text" disabled={busy} onClick={()=>choose('login')}>Back to sign in</button>}
+      {codeStep&&<button className="text" disabled={busy} onClick={()=>setCodeStep(false)}>Change details or resend</button>}</div>
+  </div>;
+}
+export function Wishlist(){
+  const {user,ready}=useStore(),record=useLoad('/products');
+  return <><Heading title="Wishlist"/>{!ready?<p>Loading…</p>:!user?<AccountRequired/>:<Load record={record}>
+    {items=><Cards items={items.filter(item=>user.wishlist.includes(item._id))}/>}
+  </Load>}</>;
+}
+function CartContents({items}){
+  const {cart,updateCart}=useStore();
+  const product=new Map(items.map(item=>[item._id,item]));
+  const lines=cart.map(line=>({...line,item:product.get(line.product),option:product.get(line.product)?.variants.find(row=>row.id===line.variant)}));
+  const total=lines.reduce((sum,row)=>sum+(row.option?.price||0)*row.quantity,0);
+  function update(line,quantity){
+    updateCart(old=>old.flatMap(item=>item.product!==line.product||item.variant!==line.variant?[item]:quantity?[{...item,quantity}]:[]));
+  }
+  if(!lines.length)return <Empty>Your bag is empty. <Link to="/shop">Browse the shop</Link></Empty>;
+  return <div className="columns"><section className="panel">
+    {lines.map(line=><div className="bag-line" key={line.product+':'+line.variant}>
+      <Image image={line.item?.images[0]}/><div><strong>{line.item?.title||'Product unavailable'}</strong>
+        <p>{line.option?line.option.label+' · '+money(line.option.price):'Remove this item before checkout.'}</p>
+        <div className="actions"><button className="outline" onClick={()=>update(line,line.quantity-1)} aria-label="Decrease quantity">−</button>
+          <span>{line.quantity}</span><button className="outline" aria-label="Increase quantity" disabled={!line.option||line.quantity>=Math.min(line.option.stock,25)}
+            onClick={()=>update(line,line.quantity+1)}>+</button><button className="text" onClick={()=>update(line,0)}>Remove</button></div>
+      </div>
+    </div>)}
+  </section><section className="panel"><h2>Estimated subtotal</h2><p className="price">{money(total)}</p>
+    <p className="muted">Delivery and tax are calculated for your confirmed address.</p>
+    <Link to="/checkout" className="button">Continue to checkout</Link>
+  </section></div>;
+}
+export function Cart(){const record=useLoad('/products');return <><Heading title="Shopping bag"/><Load record={record}>{items=><CartContents items={items}/>}</Load></>;}
+export function Breakdown({amounts}){
+  return <dl className="breakdown">
+    {[['subtotal','Subtotal'],['discount','Discount'],['shipping','Delivery'],['tax','Tax'],['total','Total']].map(([key,name])=>
+      <div key={key}><dt>{name}</dt><dd>{key==='discount'&&amounts[key]?'−':''}{money(amounts[key])}</dd></div>)}
+  </dl>;
+}
+export function Checkout(){
+  const {user,ready,cart,config,updateCart,flush}=useStore(),navigate=useNavigate();
+  const [address,setAddress]=useState(emptyAddress),[coupon,setCoupon]=useState(''),[quote,setQuote]=useState(null),
+    [choice,setChoice]=useState(''),[otp,setOtp]=useState(false),[demo,setDemo]=useState(''),[code,setCode]=useState(''),
+    [saveAddress,setSaveAddress]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState({});
+  const choices=quote?(quote.paymentOptions||paymentChoices(quote.amounts,{stripe:config.online,razorpay:config.razorpay})):[];
+  const selected=choices.find(row=>row.id===choice&&row.enabled);
+  const method=selected?.gateway;
+  const verification=quote?.codVerification||'account',needsCode=verification!=='account';
+  const cartIdentity=JSON.stringify(cart);
+  function clear(){setQuote(null);setOtp(false);setDemo('');setCode('');setMessage({});}
+  useEffect(()=>{clear();},[cartIdentity]);
+  function setLocation(value){setAddress(value);clear();}
+  const payload=()=>({items:cart,address,coupon});
+  async function calculate(event){
+    event.preventDefault();setBusy(true);setMessage({});
+    try{
+      await flush();const priced=await request('/checkout/quote','POST',payload());
+      setQuote(priced);const options=priced.paymentOptions||paymentChoices(priced.amounts,{stripe:config.online,razorpay:config.razorpay});setChoice(options.find(row=>row.enabled)?.id||'');setOtp(false);setCode('');setDemo('');
+    }catch(error){setMessage({error:error.message});}
+    finally{setBusy(false);}
+  }
+  async function sendCode(){
+    setBusy(true);setMessage({});
+    try{const result=await request('/checkout/cod','POST',payload());setOtp(true);setDemo(result.demoCode||'');setMessage({note:result.channel==='email'?'Code sent to your verified email.':'Code sent to your delivery number.'});}
+    catch(error){setMessage({error:error.message});}finally{setBusy(false);}
+  }
+  async function place(event){
+    event.preventDefault();if(!selected)return;setBusy(true);setMessage({});
+    try{
+      await flush();
+      const tokenKey='hh-checkout:'+user.id+':'+choice+':'+quote.fingerprint;
+      const requestId=sessionStorage.getItem(tokenKey)||crypto.randomUUID();sessionStorage.setItem(tokenKey,requestId);
+      const result=await request('/orders','POST',{...payload(),requestId,fingerprint:quote.fingerprint,method,paymentChoice:choice,code,saveAddress});
+      updateCart([],false);sessionStorage.removeItem(tokenKey);
+      if(result.url)location.assign(result.url);
+      else navigate('/account/orders/'+result.order._id,{replace:true});
+    }catch(error){
+      if(error.status===409){setQuote(null);setOtp(false);}
+      setMessage({error:error.message});}finally{setBusy(false);}
+  }
+  if(!ready)return <p>Loading checkout…</p>;
+  if(!user)return <Empty><Link className="button" to="/login" state={{from:'/checkout'}}>Sign in to place your order</Link></Empty>;
+  if(!cart.length)return <Empty>Your bag is empty. <Link to="/shop">Browse the shop</Link></Empty>;
+  return <><Heading title="Checkout"/><Message {...message}/><div className="columns">
+    <section className="panel"><h2>Delivery address</h2>
+      {Boolean(user.addresses.length)&&<Field label="Saved address"><select defaultValue="" onChange={e=>setLocation(user.addresses.find(a=>a.id===e.target.value)||emptyAddress)}>
+        <option value="">Enter a new address</option>{user.addresses.map(a=><option key={a.id} value={a.id}>{a.label} · {a.postal}</option>)}
+      </select></Field>}
+      <form onSubmit={calculate}><fieldset disabled={busy}>
+        <AddressForm value={address} onChange={setLocation} location mapConfig={config.map||{}}/>
+        <Field label="Coupon code" value={coupon} onChange={e=>{setCoupon(e.target.value);clear();}}/>
+        <label className="check"><input type="checkbox" checked={saveAddress} onChange={e=>setSaveAddress(e.target.checked)}/> Save this address to my account</label>
+        <button type="submit">{busy?'Please wait…':'Review final total'}</button>
+      </fieldset></form>
+    </section>
+    <section className="panel sticky"><h2>Order summary</h2>
+      {!quote?<p className="muted">Confirm your address to calculate delivery, tax and the final total.</p>:<>
+        {quote.lines.map(line=><p key={line.product+line.variant}>{line.quantity} × {line.title} · {line.option}</p>)}
+        <Breakdown amounts={quote.amounts}/>{Number.isInteger(quote.amounts.deliveryMinDays)&&<p className="delivery-estimate"><Truck size={18}/> Estimated delivery: {quote.amounts.deliveryMinDays}–{quote.amounts.deliveryMaxDays} calendar days after confirmation</p>}
+        <form onSubmit={place}><fieldset disabled={busy}>
+          <h3 className="payment-title">Choose payment method</h3>
+          <div className="payment-options">{choices.map(option=><label key={option.id} className={'payment-option '+(choice===option.id?'selected ':'')+(!option.enabled?'unavailable':'')}>
+            <input type="radio" name="method" value={option.id} checked={choice===option.id} disabled={!option.enabled} onChange={()=>{setChoice(option.id);setMessage({});}}/>
+            <span className="payment-icon" aria-hidden="true">{option.id==='card'?<CreditCard size={22}/>:option.id==='cod'?<Truck size={22}/>:option.id==='gpay'?<span className="google-mark">G</span>:option.id==='paytm'?<b className="paytm-mark">Paytm</b>:<Smartphone size={22}/>}</span>
+            <span className="payment-copy"><strong>{option.label}</strong><small>{option.enabled?option.description:option.reason}</small></span>
+            {!option.enabled&&<small className="payment-unavailable">Unavailable</small>}
+          </label>)}</div>
+          {!choices.some(row=>row.enabled)&&<p className="notice error">No payment method is currently available. Contact support or change your delivery address.</p>}
+          {method==='cod'&&quote.amounts.cod&&needsCode&&<>
+            <button type="button" className="outline" onClick={sendCode}>{otp?'Resend verification code':verification==='email'?'Send email code':'Send phone code'}</button>
+            {demo&&<p className="muted">Development code: {demo}</p>}
+            {otp&&<Field label={verification==='email'?'Email verification code':'Phone verification code'} value={code} pattern="[0-9]{6}" required inputMode="numeric" onChange={e=>setCode(e.target.value)}/>}
+          </>}
+          <button disabled={!selected||(method==='cod'&&needsCode&&(!otp||code.length!==6))}>{method==='cod'?'Confirm COD order':choice==='gpay'?'Continue to Google Pay':choice==='paytm'?'Continue to Paytm':choice==='upi'?'Continue to UPI':'Continue to secure card payment'}</button>
+        </fieldset></form>
+      </>}
+    </section>
+  </div></>;
+}
+export function AccountLayout({children}){
+  const {user,ready,logout}=useStore(),navigate=useNavigate();
+  const [error,setError]=useState('');
+  if(!ready)return <p>Loading account…</p>;
+  if(!user)return <AccountRequired/>;
+  const complete=Math.round([user.name,user.email,user.avatar,user.phone,user.dob,user.gender].filter(Boolean).length/6*100);
+  return <div className="account-shell"><p className="breadcrumb"><Link to="/">Home</Link> / My account</p><div className="dashboard account-dashboard"><aside className="sidebar account-sidebar"><div className="account-identity"><div className="avatar">{user.avatar?<img src={user.avatar} alt="Your profile"/>:<UserRound size={30}/>}</div><div><strong>{user.name}</strong><small>{user.email||user.phone}</small><progress value={complete} max="100"/><small>{complete}% profile complete</small></div></div>
+    <NavLink to="/account" end><UserRound size={19}/> My details</NavLink><NavLink to="/account/orders"><Truck size={19}/> My orders</NavLink><NavLink to="/account/addresses"><MapPin size={19}/> My addresses</NavLink><NavLink to="/wishlist"><Heart size={19}/> Wishlist</NavLink><NavLink to="/account/notifications"><Bell size={19}/> Notifications</NavLink><Link to="/help"><Headphones size={19}/> Contact</Link>
+    <button className="signout" onClick={()=>logout().then(()=>navigate('/')).catch(e=>setError(e.message))}><LogOut size={19}/> Sign out</button>
+    <Message error={error}/>
+  </aside><section className="account-main">{children}</section></div></div>;
+}
+export function Notifications(){
+  const {user,setUser}=useStore(),[message,setMessage]=useState({}),[busy,setBusy]=useState(false);
+  async function change(e){setBusy(true);try{setUser(await request('/account','PATCH',{marketing:e.target.checked}));setMessage({note:'Preferences saved.'});}catch(e){setMessage({error:e.message});}finally{setBusy(false);}}
+  return <><Heading title="Notifications"/><section className="panel"><h3>Product announcements</h3><label className="check"><input type="checkbox" checked={user.marketing} disabled={busy} onChange={change}/> New products and collection updates by email</label><p className="muted">Account security and order messages remain enabled so you can manage your purchases.</p><Message {...message}/></section></>;
+}
+
+function VerifyAccountEmail(){
+  const {setUser}=useStore(),[step,setStep]=useState(false),[message,setMessage]=useState({}),[busy,setBusy]=useState(false);
+  async function submit(e){e.preventDefault();setBusy(true);setMessage({});const input=Object.fromEntries(new FormData(e.currentTarget));try{const data=await request('/account/email/'+(step?'verify':'start'),'POST',input);if(step)setUser(data);else{setStep(true);setMessage({note:data.demoCode?'Development code: '+data.demoCode:'Check your email for the verification code.'});}}catch(err){setMessage({error:err.message});}finally{setBusy(false);}}
+  return <section className="panel"><h2>Add verified email</h2><p>Receive order updates, invoices and password recovery by email.</p><form onSubmit={submit}><fieldset disabled={busy}>{step?<Field label="Email verification code" name="code" required pattern="[0-9]{6}" inputMode="numeric"/>:<Field label="Email address" name="email" type="email" required/>}<button>{step?'Verify email':'Send verification code'}</button>{step&&<button type="button" className="text" onClick={()=>setStep(false)}>Change email</button>}</fieldset></form><Message {...message}/></section>;
+}
+export function Profile(){
+  const {user,setUser,config}=useStore(),[message,setMessage]=useState({}),[busy,setBusy]=useState(false),location=useLocation();
+  const googleResult=new URLSearchParams(location.search).get('google');
+  async function connectGoogle(){
+    setBusy(true);setMessage({});
+    try{const result=await request('/auth/google/start','POST',{link:true});window.location.assign(result.url);}
+    catch(error){setMessage({error:error.message});setBusy(false);}
+  }
+  async function save(event,path,method){
+    event.preventDefault();setBusy(true);setMessage({});
+    const form=event.currentTarget,body=Object.fromEntries(new FormData(form));
+    try{setUser(await request(path,method,body));setMessage({note:'Changes saved.'});if(path.endsWith('/password'))form.reset();}
+    catch(error){setMessage({error:error.message});}finally{setBusy(false);}
+  }
+  async function avatar(e){const file=e.target.files[0];e.target.value='';if(!file)return;setBusy(true);try{const r=await fetch('/api/account/avatar',{method:'POST',headers:{'Content-Type':file.type},body:file});const data=await r.json();if(!r.ok)throw Error(data.error);setUser(data);setMessage({note:'Profile photo updated.'});}catch(e){setMessage({error:e.message});}finally{setBusy(false);}}
+  return <><Heading title="My details"/><Message error={message.error||(googleResult==='match'?'Choose the Google account with the same verified email.':googleResult==='failed'?'Google connection failed. Try again.':googleResult==='cancelled'?'Google connection cancelled.':null)} note={message.note||(googleResult==='linked'?'Google account connected.':null)}/><div className="stack">
+    <section className="panel profile-panel"><div className="profile-photo"><div className="avatar large">{user.avatar?<img src={user.avatar} alt="Your profile"/>:<UserRound size={38}/>}</div><Field label="Change profile photo (JPG, PNG, WebP)"><input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={avatar}/></Field></div><form onSubmit={e=>save(e,'/account','PATCH')}><fieldset disabled={busy}>
+      <div className="field-grid"><Field label="Full name" name="name" defaultValue={user.name} required maxLength={80}/><Field label="Verified email" value={user.email||"Not added"} readOnly/><Field label="Mobile number" name="phone" placeholder="+919876543210" defaultValue={user.phone} readOnly={user.phoneVerified}/><Field label="Birthday" type="date" name="dob" defaultValue={user.dob} max={new Date().toISOString().slice(0,10)}/><Field label="Gender"><select name="gender" defaultValue={user.gender||''}>{['','Female','Male','Other','Prefer not to say'].map(x=><option value={x} key={x}>{x||'Select gender'}</option>)}</select></Field></div><button>Update details</button>
+    </fieldset></form></section>
+    {!user.email&&<VerifyAccountEmail/>}
+    {config.google&&user.email&&user.role==='customer'&&<section className="panel"><h2>Connected accounts</h2>{user.googleLinked?<p>Google is connected to your account.</p>:<><p>Connect Google using the same verified email to sign in faster.</p><button className="outline google-button" disabled={busy} onClick={connectGoogle}><span className="google-mark" aria-hidden="true">G</span> Connect Google</button></>}</section>}
+    {user.hasPassword===false?<section className="panel"><h2>Password</h2><p>You sign in with an external account or mobile OTP. After verifying an email, you can add a password using email password recovery.</p></section>:<section className="panel"><h2>Change password</h2><form onSubmit={e=>save(e,'/account/password','PUT')}><fieldset disabled={busy}>
+      <Field label="Current password" name="current" type="password" autoComplete="current-password" minLength={12} required/>
+      <Field label="New password" name="password" type="password" autoComplete="new-password" minLength={12} required/><button>Update password</button>
+    </fieldset></form></section>}
+  </div></>;
+}
+export function Addresses(){
+  const {user,setUser}=useStore(),[value,setValue]=useState(emptyAddress),[label,setLabel]=useState('Home'),[message,setMessage]=useState({}),[busy,setBusy]=useState(false);
+  async function save(event){
+    event.preventDefault();setBusy(true);setMessage({});
+    try{const item=await request('/account/addresses','POST',{...value,label});setUser(old=>({...old,addresses:[...old.addresses,item]}));setValue(emptyAddress);setMessage({note:'Address saved.'});}
+    catch(error){setMessage({error:error.message});}finally{setBusy(false);}
+  }
+  async function remove(id){
+    try{await request('/account/addresses/'+id,'DELETE');setUser(old=>({...old,addresses:old.addresses.filter(a=>a.id!==id)}));}
+    catch(error){setMessage({error:error.message});}
+  }
+  return <><Heading title="Saved addresses"/><Message {...message}/><div className="stack">
+    {user.addresses.map(a=><article className="panel" key={a.id}><strong>{a.label}</strong><p>{a.name} · {a.house}, {a.street}, {a.city} {a.postal}</p><button className="text" onClick={()=>remove(a.id)}>Remove</button></article>)}
+    <form onSubmit={save} className="panel"><h2>Add an address</h2><fieldset disabled={busy}>
+      <Field label="Address label" value={label} required onChange={e=>setLabel(e.target.value)}/><AddressForm value={value} onChange={setValue}/><button>Save address</button>
+    </fieldset></form>
+  </div></>;
+}
+export function OrderSearch({value,onSearch}){
+  const [input,setInput]=useState(value||'');
+  return <form className="order-search" onSubmit={e=>{e.preventDefault();onSearch(input.trim());}}><input aria-label="Order ID" placeholder="Enter full order ID or 8-character reference" value={input} onChange={e=>setInput(e.target.value)}/><button>Search order</button>{value&&<button type="button" className="outline" onClick={()=>{setInput('');onSearch('');}}>Clear</button>}</form>;
+}
+export const dateTime=value=>value?new Date(value).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}):'—';
+const calendarDate=value=>value?new Date(value+'T00:00:00Z').toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}):'';
+export function expectedDelivery(order){
+  if(order.fulfillment==='cancelled')return 'Cancelled';
+  if(order.deliveredAt)return 'Delivered '+dateTime(order.deliveredAt);
+  const estimate=order.deliveryEstimate;
+  return estimate?calendarDate(estimate.from)+(estimate.from===estimate.to?'':' – '+calendarDate(estimate.to)):'Not yet estimated';
+}
+export function OrderCard({order,admin=false}){
+  return <Link className="order-card" to={(admin?'/admin/orders/':'/account/orders/')+order._id}>
+    <div className="order-card-header"><div><strong>#{order._id.slice(-8).toUpperCase()}</strong><small>Placed {dateTime(order.createdAt)} IST</small><small>Updated {dateTime(order.timeline?.at(-1)?.at||order.updatedAt)} IST</small></div><span className="order-pill">{nice(order.fulfillment)}</span></div>
+    <div className="order-card-products">{(order.lines||[]).map((line,i)=><div className="order-product" key={i}><Image image={line.image}/><div><strong>{line.title}</strong><small>{line.option||'Standard'} · Qty {line.quantity}</small><small>{money(line.price)} each</small></div><strong>{money(line.price*line.quantity)}</strong></div>)}</div>
+    <div className="order-card-footer"><div><small>{paymentLabel(order)} · {nice(order.payment)}</small><small>{expectedDelivery(order)}</small>{admin&&order.address&&<small>{order.address.name} · {order.address.city}</small>}</div><div className="order-card-total"><small>Order total</small><strong>{money(order.amounts.total)}</strong></div></div>
+  </Link>;
+}
+export function OrderHistory(){
+  const [query,setQuery]=useState(''),record=useLoad('/orders'+(query?'?q='+encodeURIComponent(query):''));
+  return <><Heading title="Orders"/><OrderSearch value={query} onSearch={setQuery}/><Load record={record}>{items=>items.length?<div className="stack">{items.map(item=><OrderCard key={item._id} order={item}/>)}</div>:<Empty>{query?'No matching orders.':<>No orders yet. <Link to="/shop">Browse the shop</Link></>}</Empty>}</Load></>;
+}
+export function OrderSummary({order,admin=false}){
+  const address=order.address;
+  return <div className="stack">
+    <section className="panel order-dates"><div><small>Full order ID</small><strong className="order-id">{order._id}</strong></div><div><small>Order placed (IST)</small><strong>{dateTime(order.createdAt)}</strong></div><div><small>Last status update (IST)</small><strong>{dateTime(order.timeline?.at(-1)?.at||order.updatedAt)}</strong></div><div><small>{order.payment==='awaiting'?'Tentative delivery':'Expected delivery'}</small><strong>{expectedDelivery(order)}</strong>{order.deliveryEstimate?.zone&&<small>{order.deliveryEstimate.zone}</small>}</div></section>
+    <div className="status-grid">{[['Payment',order.payment],['Fulfillment',order.fulfillment],['Return',order.returns],['Refund',order.refund]].map(([label,value])=>
+      <div key={label}><span>{label}</span><strong>{nice(value)}</strong></div>)}</div>
+    <section className="panel payment-record"><h2>Payment details</h2><dl className="breakdown"><div><dt>Payment method</dt><dd>{paymentLabel(order)}</dd></div><div><dt>Payment provider</dt><dd>{gatewayLabel(order)}</dd></div><div><dt>Payment status</dt><dd>{nice(order.payment)}</dd></div>{order.paidAt&&<div><dt>Paid on (IST)</dt><dd>{dateTime(order.paidAt)}</dd></div>}{paymentReference(order)&&<div><dt>Transaction reference</dt><dd className="order-id">{paymentReference(order)}</dd></div>}{order.codRefundDestination&&<div><dt>Refund destination</dt><dd>{order.codRefundDestination.masked}</dd></div>}{order.codManualLockedAt&&order.refund==='none'&&<div><dt>Refund processing</dt><dd>Manual transfer being arranged</dd></div>}{order.codPayoutUtr&&<div><dt>Refund bank reference (UTR)</dt><dd>{order.codPayoutUtr}</dd></div>}{(order.refundId||order.returnCase?.refundReference)&&<div><dt>Refund reference</dt><dd className="order-id">{order.refundId||order.returnCase.refundReference}</dd></div>}</dl></section>
+    {(order.returns!=='none'||order.refund!=='none')&&<section className="panel"><h2>Return & refund</h2><p>Return: {nice(order.returns)}</p><p>Refund: {nice(order.refund)}</p>{order.returnCase?.note&&<p>{order.returnCase.note}</p>}{order.refund==='succeeded'?<p>Refund confirmed. The provider has confirmed processing. Check your original payment source or saved COD refund account.</p>:order.refund==='failed'?<p>Refund could not be confirmed. Contact the store for review; do not submit another payout until reconciled.</p>:order.refund==='requesting'||order.refund==='pending'?<p>Refund is being processed. You can refresh the status here.</p>:order.returns==='received'?<p>Item received. The store will process your eligible refund.</p>:order.returns==='requested'?<p>We are reviewing your return request.</p>:order.returns==='approved'?<p>Return approved. Follow the store instructions to send the item back.</p>:null}</section>}
+    <section className="panel"><h2>Items & total</h2>{order.lines.map((line,i)=><div className="order-product invoice-product" key={i}><Image image={line.image}/><div><strong>{line.title}</strong><small>Size / variant: {line.option||'Standard'}</small><small>SKU: {line.sku||'—'} · Quantity: {line.quantity}</small><small>Unit price: {money(line.price)}</small></div><strong>{money(line.quantity*line.price)}</strong></div>)}
+      <Breakdown amounts={order.amounts}/>
+      {(order.paidAt||['confirmed','processing','shipped','delivered'].includes(order.fulfillment))&&
+        <div className="actions"><Link className="button" to={(admin?'/admin/orders/':'/account/orders/')+order._id+'/invoice'}>View / print invoice</Link><a className="button outline" href={'/api/'+(admin?'admin/':'')+'orders/'+order._id+'/receipt'}>Download PDF invoice</a></div>}
+    </section>
+    <section className="panel"><h2>Delivery</h2><p>{address.name} · {address.phone}</p><p>{[address.house,address.street,address.landmark,address.city,address.region,address.postal].filter(Boolean).join(', ')}</p>
+      {address.instructions&&<p>{address.instructions}</p>}
+      {address.point&&<a href={`https://www.openstreetmap.org/?mlat=${address.point.lat}&mlon=${address.point.lng}#map=17/${address.point.lat}/${address.point.lng}`} target="_blank" rel="noreferrer">View confirmed delivery pin</a>}
+      {order.tracking&&<p>{order.tracking.carrier} · {order.tracking.number} {order.tracking.url&&<a href={order.tracking.url} target="_blank" rel="noreferrer">Track parcel</a>}</p>}
+    </section>
+    <section className="panel"><h2>Order timeline</h2><ol className="timeline">{order.timeline.map((item,index)=><li key={index}><strong>{nice(item.status)}</strong>
+      <span>{dateTime(item.at)} IST</span>{item.note&&<p>{item.note}</p>}</li>)}</ol>
+      {order.cancellation&&<p>Cancellation: {order.cancellation.state} {order.cancellation.note}</p>}
+      {order.returnCase?.note&&<p>Return decision: {order.returnCase.note}</p>}
+    </section>
+  </div>;
+}
+export function PrintInvoice({admin=false}){
+  const {id}=useParams(),record=useLoad((admin?'/admin':'')+'/orders/'+id),{user,ready}=useStore();
+  if(!ready)return <p>Loading…</p>;if(!user)return <AccountRequired/>;
+  return <Load record={record}>{order=>{
+    if(!order.paidAt&&!['confirmed','processing','shipped','delivered'].includes(order.fulfillment))return <Empty>Invoice available after order confirmation.</Empty>;
+    const a=order.address||{};
+    return <div className="invoice-view"><div className="actions invoice-controls"><Link className="button outline" to={(admin?'/admin/orders/':'/account/orders/')+id}>Back to order</Link><button onClick={()=>window.print()}>Print / save PDF</button></div>
+      <article className="invoice-paper"><header className="invoice-brand"><div><h1>SolveraDerma</h1><p>Advance Skincare Solution</p></div><strong>ORDER INVOICE</strong></header>
+      <div className="invoice-info"><div><h3>Order details</h3><p className="order-id">#{order._id}</p><p>{dateTime(order.createdAt)} IST</p><p>{paymentLabel(order)} · {nice(order.payment)}</p>{order.paidAt&&<p>Paid: {dateTime(order.paidAt)} IST</p>}{paymentReference(order)&&<p className="order-id">Ref: {paymentReference(order)}</p>}</div><div><h3>Delivery address</h3><strong>{a.name}</strong><p>{[a.house,a.street,a.landmark,a.city,a.region,a.postal].filter(Boolean).join(', ')}</p><p>{a.phone}</p><p>{order.email}</p><p>Expected: {expectedDelivery(order)}</p></div></div>
+      <div className="invoice-table-head"><span>Product / size / quantity</span><span>Amount</span></div>
+      {order.lines.map((line,i)=><div className="order-product invoice-product" key={i}><img src={line.image?.src||'/images/collection.jpg'} alt={line.image?.alt||line.title}/><div><strong>{line.title}</strong><small>Size / variant: {line.option||'Standard'}</small><small>SKU: {line.sku||'—'} · Qty: {line.quantity}</small><small>{money(line.price)} each</small></div><strong>{money(line.price*line.quantity)}</strong></div>)}
+      <div className="invoice-total"><Breakdown amounts={order.amounts}/></div><p className="invoice-thanks">Thank you for shopping with SolveraDerma.</p></article></div>;
+  }}</Load>;
+}
+function CodRefundDestination({order,onSaved}){
+  const [type,setType]=useState('upi'),[busy,setBusy]=useState(false),[message,setMessage]=useState({});
+  async function save(event){
+    event.preventDefault();const form=event.currentTarget;setBusy(true);setMessage({});
+    try{await request('/orders/'+order._id+'/refund-destination','PUT',{...Object.fromEntries(new FormData(form)),type});form.reset();setMessage({note:'Refund destination saved securely.'});onSaved();}
+    catch(e){setMessage({error:e.message});}finally{setBusy(false);}
+  }
+  return <section className="panel"><h2>COD refund destination</h2><p>Use your own bank or UPI account. The store will process your refund only after the return is accepted and received. Double-check the details before saving.</p>
+    {order.codRefundDestination&&<p>Saved destination: <strong>{order.codRefundDestination.masked}</strong></p>}
+    <form onSubmit={save}><fieldset disabled={busy}><Field label="Refund method"><select value={type} onChange={e=>setType(e.target.value)}><option value="upi">UPI account</option><option value="bank">Bank account</option></select></Field>
+      <Field label="Account holder name" name="name" required maxLength={80} autoComplete="off"/>
+      {type==='upi'?<><Field label="UPI ID" name="vpa" required autoComplete="off"/><Field label="Confirm UPI ID" name="confirmVpa" required autoComplete="off"/></>:<><Field label="Bank account number" name="account" inputMode="numeric" required autoComplete="off"/><Field label="Confirm bank account number" name="confirmAccount" inputMode="numeric" required autoComplete="off"/><Field label="IFSC code" name="ifsc" required maxLength={11} autoComplete="off"/></>}
+      <label className="check"><input type="checkbox" required/> I confirm that these details belong to me and are correct.</label><button>{busy?'Saving…':'Save refund destination'}</button>
+    </fieldset></form><Message {...message}/></section>;
+}
+export function OrderDetail(){
+  const {id}=useParams(),record=useLoad('/orders/'+id),{config}=useStore(),[message,setMessage]=useState({}),[busy,setBusy]=useState(false),[action,setAction]=useState('');
+  useEffect(()=>{
+    if(record.data?.payment!=='awaiting'&&!['requesting','pending','requires_action'].includes(record.data?.refund))return;
+    let active=true;
+    let running=false;
+    const check=async()=>{if(running)return;running=true;try{const order=await request('/orders/'+id+'/refresh','POST',{});if(active&&(order.payment!==record.data.payment||order.refund!==record.data.refund)){clearInterval(timer);record.reload();}}catch{}finally{running=false;}};
+    const timer=setInterval(check,15000);check();
+    return()=>{active=false;clearInterval(timer);};
+  },[id,record.data?.payment,record.data?.refund]);
+  async function send(path,body={}){
+    setBusy(true);setMessage({});
+    try{const result=await request('/orders/'+id+'/'+path,'POST',body);if(result.url)location.assign(result.url);else{setAction('');record.reload();}}
+    catch(error){setMessage({error:error.message});}finally{setBusy(false);}
+  }
+  return <Load record={record}>{order=>{
+    const canCancel=['awaiting_payment','confirmed','processing'].includes(order.fulfillment)&&order.cancellation?.state!=='pending';
+    const canReturn=order.fulfillment==='delivered'&&order.payment==='paid'&&order.returns==='none'&&
+      order.lines.every(line=>line.returnsEligible)&&+new Date(order.deliveredAt)>=Date.now()-(config.returnDays||14)*86400000;
+    return <><Heading title={'Order #'+order._id.slice(-8).toUpperCase()}/>
+      <Message {...message}/><div className="actions order-actions">
+        {order.payment==='awaiting'&&<><button disabled={busy} onClick={()=>send('pay')}>Resume payment</button><button className="outline" disabled={busy} onClick={()=>send('refresh')}>Refresh payment</button></>}
+        {order.method==='razorpay'&&['paid','refunded'].includes(order.payment)&&!order.paymentDetails&&<button className="outline" disabled={busy} onClick={()=>send('refresh')}>Verify payment method</button>}
+        {['requesting','pending','requires_action'].includes(order.refund)&&<button className="outline" disabled={busy} onClick={()=>send('refresh')}>Refresh refund</button>}
+        {canCancel&&<button className="outline" onClick={()=>setAction('cancel')}>Request cancellation</button>}
+        {canReturn&&<button className="outline" onClick={()=>setAction('return')}>Request return</button>}
+      </div>
+      {action&&<form className="panel order-actions" onSubmit={e=>{e.preventDefault();send('request',{kind:action,reason:new FormData(e.currentTarget).get('reason')});}}>
+        <Field label="Reason"><textarea name="reason" required minLength={3} maxLength={400}/></Field><button disabled={busy}>Submit request</button>
+      </form>}
+      {order.method==='cod'&&order.payment==='paid'&&['requested','approved','received'].includes(order.returns)&&order.refund==='none'&&!order.codPayoutKey&&!order.codManualLockedAt&&(config.codRefundAvailable?<CodRefundDestination order={order} onSaved={record.reload}/>:<section className='panel'><h2>COD refund</h2><p>Contact the store for a secure manual refund arrangement.</p><Link className='button outline' to='/help'>Contact store</Link></section>)}
+      <OrderSummary order={order}/>
+    </>;
+  }}</Load>;
+}
