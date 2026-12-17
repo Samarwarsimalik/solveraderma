@@ -428,7 +428,7 @@ function InquiryCard({row,onChange}){
       <Field label="Your reply"><textarea required rows={5} maxLength={4000} value={draft} onChange={e=>{setDraft(e.target.value);setReplyId(crypto.randomUUID());}} placeholder="Write your response to this customer…"/></Field>
       <button disabled={busy||!draft.trim()}>{busy?'Queueing…':'Send email reply'}</button>
     </form>}
-    {!!row.replies?.length&&<section className="inquiry-history"><h3>Reply history</h3>{row.replies.map(reply=><div className="inquiry-reply-item" key={reply._id}><div className="section-head"><small>{dateTime(reply.createdAt)} IST</small><span className={'reply-status '+reply.status}>{reply.status==='sent'?'Sent via SMTP':reply.status==='simulated'?'Demo only (not sent)':reply.status==='failed'?'Delivery failed':reply.status==='retrying'?'Retrying':'Queued'}</span></div><p className="inquiry-message">{reply.message}</p></div>)}</section>}
+    {!!row.replies?.length&&<section className="inquiry-history"><h3>Reply history</h3>{row.replies.map(reply=><div className="inquiry-reply-item" key={reply._id}><div className="section-head"><small>{dateTime(reply.createdAt)} IST</small><span className={'reply-status '+reply.status}>{reply.status==='sent'?'Sent':reply.status==='simulated'?'Demo only (not sent)':reply.status==='failed'?'Delivery failed':reply.status==='retrying'?'Retrying':'Queued'}</span></div><p className="inquiry-message">{reply.message}</p></div>)}</section>}
   </article>;
 }
 export function Inquiries(){
