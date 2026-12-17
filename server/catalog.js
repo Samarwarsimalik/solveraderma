@@ -1,9 +1,8 @@
 import {withOrderImages} from "./orders.js";
-import {smsEnabled} from "./notify.js";
+import {smsEnabled,emailEnabled} from "./notify.js";
 import {codPayoutEnabled,refundStorageEnabled} from './cod-payout.js';
 import {uniqueFaqs} from '../shared/commerce.js';
 import express from 'express';
-import {csvRecords} from './csv.js';
 import {calendarWindow,seriesForDays,settingsSections} from './admin-metrics.js';
 import { randomUUID } from 'node:crypto';
 import { Audit,Draft,Media,Order,Post,Product,Settings,User,Inquiry,Outbox,defaults,getSettings,postPublic,productPublic } from './models.js';
@@ -101,12 +100,44 @@ export function catalog(app){
     if(!/^\+?[0-9 -]{8,20}$/.test(entry.phone))fail(400,'Enter a valid phone number.');
     const cfg=await getSettings();
     const saved=await txn(async session=>{const [item]=await Inquiry.create([entry],{session});
-      if(cfg.social?.email)await Outbox.create([{key:'inquiry:'+item._id,to:cfg.social.email,subject:'SolveraDerma support inquiry',text:entry.name+'\n'+entry.email+'\n'+entry.phone+'\n\n'+entry.message,attempts:0,nextAt:new Date()}],{session});
+      const supportEmail=cfg.social?.email||env.ADMIN_EMAIL;
+      if(supportEmail)await Outbox.create([{key:'inquiry:'+item._id,to:supportEmail,subject:'SolveraDerma support inquiry',text:entry.name+'\n'+entry.email+'\n'+entry.phone+'\n\n'+entry.message,template:'support_inquiry',replyTo:entry.email,attempts:0,nextAt:new Date()}],{session});
       return item;
     });
     res.status(201).json({id:saved._id});
   });
-  app.get('/api/admin/inquiries',signed,permit('admin','staff'),async(req,res)=>res.json(await Inquiry.find().sort({createdAt:-1}).limit(200).lean()));
+  app.get('/api/admin/inquiries',signed,permit('admin','staff'),async(req,res)=>{
+    const items=await Inquiry.find().sort({createdAt:-1}).limit(200).lean();
+    const replies=await Outbox.find({inquiry:{$in:items.map(item=>item._id)},template:'support_reply'},'inquiry text data.message createdAt sentAt simulated failed attempts').sort({createdAt:1}).lean();
+    const byInquiry=new Map();
+    for(const reply of replies){
+      const key=String(reply.inquiry);
+      if(!byInquiry.has(key))byInquiry.set(key,[]);
+      byInquiry.get(key).push({_id:reply._id,message:reply.data?.message||reply.text,createdAt:reply.createdAt,sentAt:reply.sentAt,status:reply.sentAt?(reply.simulated?'simulated':'sent'):reply.failed?'failed':reply.attempts?'retrying':'queued'});
+    }
+    res.json(items.map(item=>({...item,replies:byInquiry.get(String(item._id))||[]})));
+  });
+  app.post('/api/admin/inquiries/:id/reply',signed,permit('admin','staff'),async(req,res)=>{
+    const inquiryId=id(req.params.id),message=text(req.body?.message,'Reply',4000);
+    const replyId=text(req.body?.replyId,'Reply ID',36,36);
+    if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(replyId))fail(400,'Invalid reply ID.');
+    if(!emailEnabled())fail(503,'Email delivery is not configured. Set SMTP and MAIL_FROM.');
+    await rate('support-reply:'+req.user._id,30,60);
+    const item=await Inquiry.findById(inquiryId).lean();
+    if(!item)fail(404,'Inquiry not found.');
+    const to=email(item.email),ref=String(item._id).slice(-8).toUpperCase();
+    const key='support-reply:'+item._id+':'+replyId;
+    const existing=await Outbox.findOne({key}).lean();
+    if(existing){if(existing.data?.message!==message)fail(409,'Reply ID has already been used.');return res.json({queued:true,id:existing._id});}
+    if(await Outbox.countDocuments({inquiry:inquiryId,template:'support_reply'})>=100)fail(409,'This inquiry has reached the reply limit.');
+    const queued=await txn(async session=>{
+      const job=await Outbox.findOneAndUpdate({key},{$setOnInsert:{to,subject:'Re: SolveraDerma support inquiry #'+ref,text:'Hello '+item.name+',\n\n'+message+'\n\nYour inquiry reference: #'+ref+'\nTeam SolveraDerma',template:'support_reply',data:{name:item.name,message,ref},inquiry:inquiryId,attempts:0,nextAt:new Date()}},{upsert:true,returnDocument:'after',session});
+      if(job.data?.message!==message)fail(409,'Reply ID has already been used.');
+      await Audit.create([{actor:req.user._id,type:'inquiry_reply_queued',entity:inquiryId,detail:{reply:job._id}}],{session});
+      return job;
+    });
+    res.status(202).json({queued:true,id:queued._id});
+  });
   app.patch('/api/admin/inquiries/:id',signed,permit('admin','staff'),async(req,res)=>{const status=req.body?.status;if(!['new','resolved'].includes(status))fail(400,'Invalid status.');const item=await Inquiry.findByIdAndUpdate(id(req.params.id),{status},{returnDocument:'after'});if(!item)fail(404,'Inquiry not found.');res.json(item);});
 
   app.get('/api/products',async(req,res)=>res.json(await Product.find(productPublic,productFields).sort({updatedAt:-1}).limit(400).lean()));
@@ -184,21 +215,6 @@ export function catalog(app){
   });
   app.delete('/api/admin/drafts/:key',signed,content,async(req,res)=>{
     await Draft.deleteOne({user:req.user._id,key:text(req.params.key,'Draft ID',90)});res.json({ok:true});
-  });
-  app.post('/api/admin/products/import',signed,admin,async(req,res)=>{
-    let rows;try{rows=csvRecords(text(req.body?.csv,'CSV',650000));}catch(e){fail(400,e.message);}
-    const result=[];
-    for(const [i,row] of rows.entries()){
-      try{
-        const slugValue=row.slug||row.title.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
-        const price=Number(row.price),stock=Number(row.stock);
-        if(!row.price||!row.stock||!Number.isFinite(price)||!Number.isInteger(stock))fail(400,'Price and stock must be numbers.');
-        const item=productEntry({slug:slugValue,title:row.title,category:row.category,collection:row.collection||'',status:row.status||'draft',publishAt:row.publishat,summary:row.summary||'',body:row.description||'',images:(row.images||'').split('|').filter(Boolean).map(src=>({src:src.trim(),alt:row.alt||''})),videos:(row.videos||'').split('|').filter(Boolean).map(src=>({src:src.trim()})),variants:[{label:'Standard',sku:row.sku,price:Math.round(price*100),stock,compare:row.compare?Math.round(Number(row.compare)*100):null}],tags:(row.tags||'').split('|').filter(Boolean)});
-        await txn(async session=>{const [created]=await Product.create([{...item,announcePending:true}],{session});await Audit.create([{actor:req.user._id,type:'products_import',entity:created._id}],{session});});
-        result.push({row:i+2,title:row.title,status:'created'});
-      }catch(e){result.push({row:i+2,title:row.title,status:'failed',error:e.code===11000?'Duplicate slug':e.status?e.message:'Could not import row.'});}
-    }
-    res.json(result);
   });
   for(const [key,Model,parse,guard] of [['products',Product,productEntry,admin],['posts',Post,postEntry,content]]){
     app.get('/api/admin/'+key,signed,guard,async(req,res)=>res.json(await Model.find().sort({updatedAt:-1}).limit(400).lean()));

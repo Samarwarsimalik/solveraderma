@@ -40,3 +40,10 @@
 - New unit tests cover canonical phone numbers, rejection of internal email placeholders and a generated PDF containing an embedded image.
 - Chromium mock-API browser tests passed at 1440px and 390px for phone OTP registration, image/title/size order cards, bank refund destination submission without RazorpayX, authorized manual destination preparation and the print invoice view. These tests use mock identities, payments and SMS and do not call real providers.
 - Production SMS, MongoDB persistence, manual transfer execution and RazorpayX live transfer were not tested. The invoice server embeds JPG/PNG assets, and the browser print view supports browser-renderable remote/WebP images. See README for setup.
+
+## Branded email, support replies and auth update
+
+- Production Vite build completed. Existing build chunk-size and module-directive warnings remain.
+- Unit tests: 32 passed, 1 existing replica-set integration test skipped without TEST_MONGO_URI. Includes branded template, OTP, product/order, and escaping tests.
+- Added mock-API browser smoke test test/branded-email-browser.mjs; it could not run in this execution environment because Chromium binary is missing. Run against the Vite dev server with a working CHROMIUM_EXECUTABLE.
+- Live SMTP delivery, Twilio login and MongoDB support reply transaction were not tested without configured services.

@@ -51,7 +51,7 @@ export async function consumeCode(match,session) {
   if(!code)fail(400,'Code expired or was already used.');
   return code;
 }
-export const issueCod=(user,phone,fingerprint,channel='sms')=>createCode('cod:'+user._id,user._id,{phone,fingerprint,channel},code=>channel==='email'?sendEmail(user.email,'Confirm your cash on delivery order',`Your SolveraDerma confirmation code is ${code}. It expires in 10 minutes.`):sendSms(phone,code));
+export const issueCod=(user,phone,fingerprint,channel='sms')=>createCode('cod:'+user._id,user._id,{phone,fingerprint,channel},code=>channel==='email'?sendEmail(user.email,'Confirm your cash on delivery order',`Your SolveraDerma confirmation code is ${code}. It expires in 10 minutes.`,{template:'otp',data:{code,purpose:'Confirm your cash on delivery order'}}):sendSms(phone,code));
 
 function normalizeCart(value) {
   if(!Array.isArray(value)||value.length>40)fail(400,'Use up to 40 cart lines.');
@@ -134,7 +134,7 @@ export function accounts(app) {
     if(hasRealEmail(req.user.email))fail(409,'An email is already verified.');
     const mail=email(req.body?.email);await rate('link-email:'+req.user._id,4);await rate('link-email-target:'+mail,4);
     if(await User.exists({email:mail}))fail(409,'This email already belongs to another account.');
-    res.json(await createCode('link-email:'+req.user._id,req.user._id,{mail},code=>sendEmail(mail,'Verify your SolveraDerma email','Verification code: '+code)));
+    res.json(await createCode('link-email:'+req.user._id,req.user._id,{mail},code=>sendEmail(mail,'Verify your SolveraDerma email','Verification code: '+code+'. It expires in 10 minutes.',{template:'otp',data:{code}})));
   });
   app.post('/api/account/email/verify',signed,async(req,res)=>{
     if(hasRealEmail(req.user.email))fail(409,'An email is already verified.');
@@ -157,7 +157,7 @@ export function accounts(app) {
     const existing=await User.findOne({email:mail});
     if(existing?.verified) return res.json({sent:true});
     const result=await createCode('verify:'+mail,null,{name,password:await newPassword(password),marketing:input.marketing==="on"},code=>
-      sendEmail(mail,'Verify your SolveraDerma email',`Verification code: ${code}. It expires in 10 minutes.`));
+      sendEmail(mail,'Verify your SolveraDerma email',`Verification code: ${code}. It expires in 10 minutes.`,{template:'otp',data:{code}}));
     res.json(result);
   });
   app.post('/api/auth/verify',async(req,res)=>{
@@ -187,7 +187,7 @@ export function accounts(app) {
     await rate('reset-ip:'+req.ip,16);await rate('reset-mail:'+mail,4);
     const user=await User.findOne({email:mail,verified:true});
     if(!user)return res.json({sent:true});
-    res.json(await createCode('reset:'+mail,user._id,null,code=>sendEmail(mail,'Reset your SolveraDerma password',`Reset code: ${code}. It expires in 10 minutes.`)));
+    res.json(await createCode('reset:'+mail,user._id,null,code=>sendEmail(mail,'Reset your SolveraDerma password',`Reset code: ${code}. It expires in 10 minutes.`,{template:'otp',data:{code}})));
   });
   app.post('/api/auth/reset/confirm',async(req,res)=>{
     const mail=email(req.body?.email),password=passwordValue(req.body?.password);

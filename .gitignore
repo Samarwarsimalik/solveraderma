@@ -1,3 +1,4 @@
 .env
+envdata
 node_modules/
 dist/

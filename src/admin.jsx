@@ -134,12 +134,10 @@ export function AdminOrder(){
 export function ContentList({blog=false}){
   const type=blog?'posts':'products',record=useLoad('/admin/'+type),[query,setQuery]=useState('');
   const label=blog?'Articles':'Products';
-  const [report,setReport]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
-  async function importFile(e){const f=e.target.files[0];e.target.value='';if(!f)return;setBusy(true);setError('');try{setReport(await request('/admin/products/import','POST',{csv:await f.text()}));record.reload();}catch(err){setError(err.message);}finally{setBusy(false);}}
+  const [error,setError]=useState('');
   async function remove(row){if(!confirm('Remove '+row.title+'? Products with order history will be archived.'))return;try{await request('/admin/'+type+'/'+row._id,'DELETE');record.reload();}catch(e){setError(e.message);}}
   return <><Heading title={label}><Link className="button" to={'/admin/'+type+'/new'}>New {blog?'article':'product'}</Link></Heading>
-    <Message error={error}/>{!blog&&<section className="panel csv-import"><div><h2>Import products</h2><p>Upload a CSV of up to 200 new products. Prices in INR, image/video URLs separated by |.</p><a href="/product-import-template.csv" download>Download CSV template</a></div><Field label="CSV file"><input type="file" accept=".csv,text/csv" disabled={busy} onChange={importFile}/></Field></section>}
-    {report&&<section className="panel"><h2>Import results</h2><p>{report.filter(r=>r.status==='created').length} created · {report.filter(r=>r.status==='failed').length} failed</p>{report.filter(r=>r.status==='failed').map(r=><p key={r.row}>Row {r.row}: {r.title} — {r.error}</p>)}</section>}
+    <Message error={error}/>
     <Field label={`Search ${label.toLowerCase()}`} value={query} onChange={event=>setQuery(event.target.value)}/>
     <Load record={record}>{rows=><div className="table-wrap"><table><thead><tr><th>Title</th><th>Category</th><th>Status</th><th>{blog?'Publication date':'Stock'}</th><th></th></tr></thead>
       <tbody>{rows.filter(row=>row.title.toLowerCase().includes(query.toLowerCase())).map(row=><tr key={row._id}>
@@ -405,4 +403,35 @@ export function Activity(){
   </table></div>:<Empty>No activity yet.</Empty>}</Load></>;
 }
 
-export function Inquiries(){const record=useLoad('/admin/inquiries'),[message,setMessage]=useState({});async function update(row){try{await request('/admin/inquiries/'+row._id,'PATCH',{status:row.status==='resolved'?'new':'resolved'});record.reload();}catch(e){setMessage({error:e.message});}}return <><Heading title="Support inbox"/><Message {...message}/><Load record={record}>{rows=>rows.length?<div className="stack">{rows.map(row=><article className="panel" key={row._id}><div className="section-head"><h3>{row.name}</h3><span>{dateTime(row.createdAt)} IST · {row.status}</span></div><p><a href={'mailto:'+row.email}>{row.email}</a> · {row.phone}</p><p style={{whiteSpace:'pre-wrap'}}>{row.message}</p><button className="outline" onClick={()=>update(row)}>{row.status==='resolved'?'Reopen':'Mark resolved'}</button></article>)}</div>:<Empty>No inquiries yet.</Empty>}</Load></>;}
+function InquiryCard({row,onChange}){
+  const [draft,setDraft]=useState(''),[open,setOpen]=useState(false),[busy,setBusy]=useState(false),[feedback,setFeedback]=useState({}),[replyId,setReplyId]=useState(()=>crypto.randomUUID());
+  async function update(){
+    setBusy(true);setFeedback({});
+    try{await request('/admin/inquiries/'+row._id,'PATCH',{status:row.status==='resolved'?'new':'resolved'});onChange();}
+    catch(e){setFeedback({error:e.message});}finally{setBusy(false);}
+  }
+  async function reply(e){
+    e.preventDefault();setBusy(true);setFeedback({});
+    try{
+      await request('/admin/inquiries/'+row._id+'/reply','POST',{message:draft,replyId});
+      setDraft('');setReplyId(crypto.randomUUID());setOpen(false);setFeedback({note:'Reply queued for email delivery. Refresh to check its status.'});onChange();
+    }catch(err){setFeedback({error:err.message});}finally{setBusy(false);}
+  }
+  return <article className="panel inquiry-card">
+    <div className="section-head"><h3>{row.name}</h3><span>{dateTime(row.createdAt)} IST · {row.status}</span></div>
+    <p><a href={'mailto:'+row.email}>{row.email}</a> · {row.phone}</p>
+    <p className="inquiry-message">{row.message}</p>
+    <Message {...feedback}/>
+    <div className="actions"><button disabled={busy} onClick={()=>setOpen(v=>!v)}>{open?'Close reply':'Reply by email'}</button><button disabled={busy} className="outline" onClick={update}>{row.status==='resolved'?'Reopen':'Mark resolved'}</button></div>
+    {open&&<form className="inquiry-reply" onSubmit={reply}>
+      <p><strong>To:</strong> {row.email}</p>
+      <Field label="Your reply"><textarea required rows={5} maxLength={4000} value={draft} onChange={e=>{setDraft(e.target.value);setReplyId(crypto.randomUUID());}} placeholder="Write your response to this customer…"/></Field>
+      <button disabled={busy||!draft.trim()}>{busy?'Queueing…':'Send email reply'}</button>
+    </form>}
+    {!!row.replies?.length&&<section className="inquiry-history"><h3>Reply history</h3>{row.replies.map(reply=><div className="inquiry-reply-item" key={reply._id}><div className="section-head"><small>{dateTime(reply.createdAt)} IST</small><span className={'reply-status '+reply.status}>{reply.status==='sent'?'Sent via SMTP':reply.status==='simulated'?'Demo only (not sent)':reply.status==='failed'?'Delivery failed':reply.status==='retrying'?'Retrying':'Queued'}</span></div><p className="inquiry-message">{reply.message}</p></div>)}</section>}
+  </article>;
+}
+export function Inquiries(){
+  const record=useLoad('/admin/inquiries');
+  return <><Heading title="Support inbox"><button className="outline" onClick={record.reload}>Refresh</button></Heading><Load record={record}>{rows=>rows.length?<div className="stack">{rows.map(row=><InquiryCard key={row._id} row={row} onChange={record.reload}/>)}</div>:<Empty>No inquiries yet.</Empty>}</Load></>;
+}

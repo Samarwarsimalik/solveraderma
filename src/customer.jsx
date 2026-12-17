@@ -1,7 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {paymentChoices,paymentLabel,gatewayLabel,paymentReference} from '../shared/commerce.js';
 import {Link,NavLink,useLocation,useNavigate,useParams} from 'react-router-dom';
-import {CreditCard,Smartphone,MapPin,Truck,UserRound,Heart,Bell,Headphones,LogOut,Camera} from 'lucide-react';
+import {CreditCard,Smartphone,Mail,MapPin,Truck,UserRound,Heart,Bell,Headphones,LogOut,Camera} from 'lucide-react';
 import {request,money,nice} from './api';
 import {useStore} from './state';
 import {AddressForm,emptyAddress} from './location';
@@ -10,7 +10,7 @@ import {Cards} from './shop';
 
 export function Auth(){
   const {hydrate,user,config,ready}=useStore(),location=useLocation(),navigate=useNavigate();
-  const [mode,setMode]=useState('login'),[codeStep,setCodeStep]=useState(false),[email,setEmail]=useState(''),[phone,setPhone]=useState(''),[message,setMessage]=useState({}),[busy,setBusy]=useState(false);
+  const [mode,setMode]=useState('login'),[emailMode,setEmailMode]=useState('login'),[codeStep,setCodeStep]=useState(false),[email,setEmail]=useState(''),[phone,setPhone]=useState(''),[message,setMessage]=useState({}),[busy,setBusy]=useState(false);
   const googleResult=new URLSearchParams(location.search).get('google');
   const googleError=googleResult==='connect'?'This email already has an account. Sign in normally, then connect Google in My details.':googleResult==='cancelled'?'Google sign-in was cancelled.':googleResult==='failed'?'Google sign-in could not be completed. Please try again.':'';
   async function startGoogle(){
@@ -18,7 +18,7 @@ export function Auth(){
     try{const result=await request('/auth/google/start','POST',{returnTo:location.state?.from});window.location.assign(result.url);}
     catch(error){setMessage({error:error.message});setBusy(false);}
   }
-  function choose(next){setMode(next);setCodeStep(false);setMessage({});}
+  function choose(next){if(next==='login'||next==='register')setEmailMode(next);setMode(next);setCodeStep(false);setMessage({});}
   async function submit(event){
     event.preventDefault();const input=Object.fromEntries(new FormData(event.currentTarget));
     setMessage({});setBusy(true);
@@ -43,20 +43,27 @@ export function Auth(){
   }
   if(!ready)return <p>Loading account…</p>;
   if(user)return <Empty><Link to="/account">Open your account</Link></Empty>;
-  return <div className="auth panel"><Heading title={mode==='login'?'Sign in':mode==='register'?'Create an account':mode==='phone'?'Continue with mobile number':'Reset password'}/>
+  return <div className="auth panel"><Heading title={mode==='login'?'Sign in':mode==='register'?'Create an account':mode==='phone'?(emailMode==='register'?'Create an account':'Sign in'):'Reset password'}/>
     <Message error={message.error||googleError} note={message.note}/>
-    {config.google&&!codeStep&&mode!=='reset'&&mode!=='phone'&&<div className="google-auth"><button type="button" className="outline google-button" disabled={busy} onClick={startGoogle}><span className="google-mark" aria-hidden="true">G</span> Continue with Google</button><div className="auth-divider"><span>or continue with email</span></div></div>}
-    {mode!=='phone'&&!codeStep&&config.phoneAuth&&<button className="outline phone-auth" onClick={()=>choose('phone')}><Smartphone size={18}/> Continue with mobile number</button>}
+    {!codeStep&&mode!=='reset'&&<div className="auth-methods">
+      <div className="auth-method-grid" role="group" aria-label="Choose authentication method">
+        <button type="button" className={'auth-method '+(mode!=='phone'?'selected':'')} aria-pressed={mode!=='phone'} disabled={busy} onClick={()=>choose(emailMode)}><Mail size={22}/><span>Continue with email</span></button>
+        <button type="button" className={'auth-method '+(mode==='phone'?'selected':'')} aria-pressed={mode==='phone'} disabled={busy||!config.phoneAuth} onClick={()=>choose('phone')}><Smartphone size={22}/><span>Continue with phone</span></button>
+      </div>
+      {!config.phoneAuth&&<small className="muted">Phone verification is currently unavailable.</small>}
+      {config.google&&<><button type="button" className="outline google-button" disabled={busy} onClick={startGoogle}><span className="google-mark" aria-hidden="true">G</span> Continue with Google</button><div className="auth-divider"><span>{mode==='phone'?'or sign in with SMS':'or use your email'}</span></div></>}
+    </div>}
     <form onSubmit={submit} key={mode+(codeStep?'-code':'')}>
       <fieldset disabled={busy}>{mode==='phone'?<><Field label="Mobile number" name="phone" type="tel" autoComplete="tel" required value={phone} readOnly={codeStep} onChange={e=>setPhone(e.target.value)} placeholder="+91 or 10-digit mobile"/>{!codeStep&&<Field label="Name (for new accounts)" name="name" autoComplete="name" maxLength={80}/>}</>:<Field label="Email" name="email" type="email" autoComplete="email" required value={email} readOnly={codeStep} onChange={e=>setEmail(e.target.value)}/>}
-        {mode==='register'&&!codeStep&&<><Field label="Name" name="name" autoComplete="name" required/><label className="check"><input name="marketing" type="checkbox"/> Email me about new products and collections</label></>}
+        {mode==='register'&&!codeStep&&<Field label="Name" name="name" autoComplete="name" required/>}
         {codeStep&&<Field label={mode==='phone'?'SMS code':'Email code'} name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" required/>}
         {(mode==='login'||mode==='register'&&!codeStep||mode==='reset'&&codeStep)&&<Field label={mode==='login'?'Password':'New password'} name="password" type="password"
           autoComplete={mode==='login'?'current-password':'new-password'} minLength={12} maxLength={128} required/>}
-        <button>{busy?'Please wait…':mode==='login'?'Sign in':codeStep?'Verify code':mode==='phone'?'Send SMS code':'Email me a code'}</button>
+        {mode==='register'&&!codeStep&&<label className="check auth-consent"><input name="marketing" type="checkbox"/><span>Email me about new products and collections</span></label>}
+        <button className="auth-submit">{busy?'Please wait…':mode==='login'?'Sign in':codeStep?'Verify code':mode==='phone'?'Send SMS code':'Email me a code'}</button>
       </fieldset>
     </form>
-    <div className="actions">{mode==='login'?<><button className="text" disabled={busy} onClick={()=>choose('register')}>Create an account</button>
+    <div className="actions">{(mode==='login'||mode==='phone'&&emailMode==='login')?<><button className="text" disabled={busy} onClick={()=>choose('register')}>Create an account</button>
       <button className="text" disabled={busy} onClick={()=>choose('reset')}>Forgot password?</button></>:
       <button className="text" disabled={busy} onClick={()=>choose('login')}>Back to sign in</button>}
       {codeStep&&<button className="text" disabled={busy} onClick={()=>setCodeStep(false)}>Change details or resend</button>}</div>

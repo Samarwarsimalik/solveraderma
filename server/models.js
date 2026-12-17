@@ -1,4 +1,5 @@
 import mongoose, { Schema } from 'mongoose';
+import {whatsappNumber} from '../shared/branding.js';
 
 const obj = Schema.Types.ObjectId;
 const any = Schema.Types.Mixed;
@@ -37,7 +38,7 @@ orderSchema.index({stripeSession:1});
 orderSchema.index({payment:1,expiresAt:1});
 orderSchema.index({method:1,payment:1,nextPaymentCheckAt:1});
 export const Order=mongoose.model('Order',orderSchema);
-export const Outbox=model('Outbox',{ key:{type:String,unique:true}, to:String, subject:String, text:String, marketing:Boolean, attempts:Number, nextAt:Date, leaseUntil:Date, sentAt:Date, failed:Boolean });
+export const Outbox=model('Outbox',{ key:{type:String,unique:true}, to:String, subject:String, text:String, template:String, data:any, replyTo:String, inquiry:{type:obj,index:true}, marketing:Boolean, attempts:Number, nextAt:Date, leaseUntil:Date, sentAt:Date, simulated:Boolean, failed:Boolean });
 export const Draft=model('Draft',{ user:obj, key:String, value:any, expires:{type:Date,expires:0} });
 Draft.schema.index({user:1,key:1},{unique:true});
 export const Audit=model('Audit',{actor:obj,type:String,entity:obj,detail:any});
@@ -49,7 +50,8 @@ export const defaults = {
   taxBps:0, zones:[], cod:false, coupons:[], returnDays:14
 };
 export async function getSettings(session) {
-  return (await Settings.findOne({key:'store'}).session(session||null).lean()) || defaults;
+  const cfg=(await Settings.findOne({key:'store'}).session(session||null).lean()) || defaults;
+  return {...cfg,social:{...(cfg.social||{}),whatsapp:cfg.social?.whatsapp||whatsappNumber}};
 }
 export const productPublic={status:'active'};
 export const postPublic=()=>({

@@ -1,4 +1,5 @@
 import {uniqueFaqs} from '../shared/commerce.js';
+import {developerName,whatsappUrl,whatsappNumber} from '../shared/branding.js';
 import React,{lazy,Suspense,useEffect,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {BrowserRouter,Link,NavLink,Route,Routes,useLocation,useNavigate} from 'react-router-dom';
@@ -38,7 +39,7 @@ function Support({kind}){
 function Layout(){
   const {user,cart,error,config}=useStore(),location=useLocation(),navigate=useNavigate();
   const [query,setQuery]=useState(''),[mobile,setMobile]=useState(false);
-  const social=config.social||{},admin=location.pathname.startsWith('/admin');
+  const social={...(config.social||{}),whatsapp:config.social?.whatsapp||whatsappNumber},admin=location.pathname.startsWith('/admin');
   useEffect(()=>{window.scrollTo(0,0);setMobile(false);},[location.pathname,location.search]);
   const search=e=>{e.preventDefault();navigate('/shop?q='+encodeURIComponent(query));};
   return <>
@@ -76,7 +77,7 @@ function Layout(){
       <div><h3>Explore</h3><Link to="/shop">Shop all</Link><Link to="/categories">Categories</Link><Link to="/collections">Collections</Link><Link to="/journal">Journal</Link></div>
       <div><h3>Customer care</h3><Link to="/help">Contact</Link><Link to="/faq">FAQs</Link><Link to="/account/orders">Track an order</Link><Link to="/shipping">Shipping</Link><Link to="/returns">Returns</Link></div>
       <div><h3>Information</h3><Link to="/terms">Terms & conditions</Link><Link to="/privacy">Privacy policy</Link><Link to="/account/notifications">Email preferences</Link></div>
-    </div><div className="wrap footer-bottom">© {new Date().getFullYear()} SolveraDerma</div></footer>}
+    </div><div className="wrap footer-bottom"><span>© {new Date().getFullYear()} SolveraDerma</span><a className="developer-credit" href={whatsappUrl} target="_blank" rel="noreferrer">Developed by {developerName}</a></div></footer>}
     {social.whatsapp&&!admin&&<a className="whatsapp-float" href={'https://wa.me/'+social.whatsapp.replace(/\D/g,'')+'?text='+encodeURIComponent('Hello SolveraDerma, I need assistance.')} target="_blank" rel="noreferrer" aria-label="Chat on WhatsApp"><MessageCircle size={26}/></a>}
   </>;
 }
