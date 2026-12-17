@@ -1,5 +1,6 @@
 import {uniqueFaqs} from '../shared/commerce.js';
-import React,{useEffect,useState} from 'react';
+import React,{useState} from 'react';
+import {usePageSEO} from './seo.jsx';
 import {Link,useParams,useSearchParams} from 'react-router-dom';
 import {ArrowUpRight,Heart,ShoppingBag,Search,Truck,Headphones,ShieldCheck,Play,ChevronLeft,ChevronRight} from 'lucide-react';
 import {useStore} from './state';
@@ -73,15 +74,6 @@ export function Shop({blog=false}){
   const detail=(category?config.categoryMedia:config.collectionMedia)?.find(row=>row.name===name);
   return <><p className="breadcrumb"><Link to="/">Home</Link> / {blog?'Journal':name||'Shop'}</p>{blog?<div className="journal-banner"><div><h1>The Journal</h1><p>Explore product guides and everyday skincare inspiration.</p></div><img src="/images/journal.jpg" alt="Living room"/></div>:name?<div className="taxonomy-banner"><div><h1>{name}</h1><Rich html={detail?.description||'Discover pieces from this selection.'}/></div><Image image={detail?.banner||detail?.image} /></div>:<Heading title="Shop all"/>}<Load record={record}>{items=><Catalog items={items} blog={blog}/>}</Load></>;
 }
-function Meta({item}){
-  useEffect(()=>{
-    document.title=(item.seo?.title||item.title)+' · SolveraDerma';
-    const meta=document.querySelector('meta[name="description"]'),old=meta?.content;
-    if(meta)meta.content=item.seo?.description||plain(item.excerpt||item.summary);
-    return()=>{document.title='SolveraDerma | Advance Skincare Solution';if(meta)meta.content=old;};
-  },[item._id]);
-  return null;
-}
 export function ProductView({item,preview=false}){
   const {user,add,wishlist}=useStore();
   const [position,setPosition]=useState(0);
@@ -94,7 +86,6 @@ export function ProductView({item,preview=false}){
     try{await wishlist(item._id);setMessage({});}catch(error){setMessage({error:error.message});}
   }
   return <>
-    {!preview&&<Meta item={item}/>}
     <section className="product-layout"><div className="gallery">{active?.kind==="video"?<video key={active.src} src={active.src} controls preload="metadata" className="gallery-video"/>:<Image image={active}/>}
       {gallery.length>1&&<div className="thumbnails">{gallery.map((photo,index)=><button type="button" key={index} aria-label={photo.alt||'Product image '+(index+1)} aria-pressed={index===position} onClick={()=>setPosition(index)}>{photo.kind==="video"?<span className="video-thumb"><Play size={24}/></span>:<Image image={photo}/>}</button>)}</div>}
     </div><div>
@@ -122,7 +113,6 @@ export function ProductView({item,preview=false}){
 }
 export function PostView({item,preview=false}){
   return <article className="article">
-    {!preview&&<Meta item={item}/>}
     <p className="label">{item.category}</p><h1>{item.title}</h1><div className="lede"><Rich html={item.excerpt}/></div>
     <p className="muted">{item.author}{item.publishAt?' · '+new Date(item.publishAt).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Kolkata'}):''}</p>
     {item.featured&&<Image image={item.featured}/>}<Rich html={item.body}/>
@@ -132,6 +122,11 @@ export function PostView({item,preview=false}){
 }
 export function Detail({blog}){
   const {slug}=useParams(),record=useLoad((blog?'/posts/':'/products/')+slug);
+  const item=record.data;
+  usePageSEO(
+    record.error?'Page Not Found':item?.seo?.title||item?.title||(blog?'Loading Article…':'Loading Product…'),
+    item?.seo?.description||plain(item?.excerpt||item?.summary)
+  );
   return <><Link className="back" to={blog?'/journal':'/shop'}>← Back to {blog?'journal':'shop'}</Link>
     <Load record={record}>{item=>blog?<PostView key={item._id} item={item}/>:<ProductView key={item._id} item={item}/>}</Load></>;
 }
