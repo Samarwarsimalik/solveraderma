@@ -2,6 +2,7 @@ import express from 'express';
 import mongoose from 'mongoose';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import {reviewRoutes} from './reviews.js';
 import { accounts } from './accounts.js';
 import { catalog } from './catalog.js';
 import { orderRoutes,reconcile,stripeWebhook } from './orders.js';
@@ -30,7 +31,7 @@ app.use('/api',(req,res,next)=>{
   next();
 });
 app.use(express.json({limit:'700kb'}));
-accounts(app);catalog(app);orderRoutes(app);
+accounts(app);catalog(app);orderRoutes(app);reviewRoutes(app);
 app.get('/api/health',(req,res)=>res.json({ok:true}));
 app.use('/api',(req,res)=>res.status(404).json({error:'Endpoint not found.'}));
 
@@ -38,7 +39,7 @@ const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;'
 const absolute=(path)=>new URL(path,origin).href;
 app.get('/sitemap.xml',async(req,res)=>{
   const [products,posts]=await Promise.all([Product.find(productPublic,'slug').lean(),Post.find(postPublic(),'slug').lean()]);
-  const paths=['/','/shop','/journal','/categories','/collections','/help','/faq','/terms','/privacy','/shipping','/returns',...products.map(p=>'/shop/'+p.slug),...posts.map(p=>'/journal/'+p.slug)];
+  const paths=['/','/about','/shop','/journal','/categories','/collections','/help','/faq','/terms','/privacy','/shipping','/returns',...products.map(p=>'/shop/'+p.slug),...posts.map(p=>'/journal/'+p.slug)];
   res.type('application/xml').send('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+
     paths.map(path=>`<url><loc>${escape(absolute(path))}</loc></url>`).join('')+'</urlset>');
 });

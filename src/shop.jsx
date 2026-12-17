@@ -1,6 +1,7 @@
 import {uniqueFaqs} from '../shared/commerce.js';
 import React,{useState} from 'react';
 import {usePageSEO} from './seo.jsx';
+import {ProductReviews} from './reviews';
 import {Link,useParams,useSearchParams} from 'react-router-dom';
 import {ArrowUpRight,Heart,ShoppingBag,Search,Truck,Headphones,ShieldCheck,Play,ChevronLeft,ChevronRight} from 'lucide-react';
 import {useStore} from './state';
@@ -108,6 +109,7 @@ export function ProductView({item,preview=false}){
       {Boolean(item.specs.length)&&<section><h2>Specifications</h2><dl>{item.specs.map((row,i)=><div key={i}><dt>{row.name}</dt><dd>{row.value}</dd></div>)}</dl></section>}
       {Boolean(item.faqs.length)&&<section><h2>FAQs</h2>{uniqueFaqs(item.faqs).map((row,i)=><details key={i}><summary>{row.question}</summary><Rich html={row.answer}/></details>)}</section>}
     </section>
+    {!preview&&<ProductReviews product={item._id}/>}
     {Boolean(item.relatedItems?.length)&&<section className="section"><h2>Related products</h2><Cards items={item.relatedItems}/></section>}
   </>;
 }

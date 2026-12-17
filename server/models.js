@@ -1,5 +1,4 @@
 import mongoose, { Schema } from 'mongoose';
-import {whatsappNumber} from '../shared/branding.js';
 
 const obj = Schema.Types.ObjectId;
 const any = Schema.Types.Mixed;
@@ -43,7 +42,11 @@ export const Draft=model('Draft',{ user:obj, key:String, value:any, expires:{typ
 Draft.schema.index({user:1,key:1},{unique:true});
 export const Audit=model('Audit',{actor:obj,type:String,entity:obj,detail:any});
 export const Inquiry=model('Inquiry',{name:String,email:String,phone:String,message:String,status:{type:String,default:'new'}});
-export const models=[Inquiry,User,OAuthAttempt,Session,Code,Limit,Product,Post,Media,Settings,Order,Outbox,Draft,Audit];
+export const About=model('About',{key:{type:String,unique:true},heading:String,story:String,mission:String,vision:String,values:String,photo:any});
+export const Testimonial=model('Testimonial',{name:String,title:String,description:String,rating:Number,photo:any,published:Boolean,position:Number});
+export const Review=model('Review',{product:{type:obj,index:true},user:obj,name:String,title:String,description:String,rating:Number,photos:[String],showAvatar:Boolean,avatarPath:String,status:{type:String,index:true},reply:String});
+Review.schema.index({product:1,user:1},{unique:true});
+export const models=[About,Testimonial,Review,Inquiry,User,OAuthAttempt,Session,Code,Limit,Product,Post,Media,Settings,Order,Outbox,Draft,Audit];
 
 export const defaults = {
   key:'store', categories:['Lighting','Textiles','Tableware'], collections:['The everyday edit','Quiet essentials'],
@@ -51,7 +54,7 @@ export const defaults = {
 };
 export async function getSettings(session) {
   const cfg=(await Settings.findOne({key:'store'}).session(session||null).lean()) || defaults;
-  return {...cfg,social:{...(cfg.social||{}),whatsapp:cfg.social?.whatsapp||whatsappNumber}};
+  return {...cfg,social:{...(cfg.social||{}),whatsapp:cfg.social?.whatsapp||''}};
 }
 export const productPublic={status:'active'};
 export const postPublic=()=>({

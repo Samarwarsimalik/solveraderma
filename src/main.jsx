@@ -1,5 +1,5 @@
 import {uniqueFaqs} from '../shared/commerce.js';
-import {developerName,whatsappUrl,whatsappNumber} from '../shared/branding.js';
+import {developerName,whatsappUrl} from '../shared/branding.js';
 import React,{lazy,Suspense,useEffect,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {BrowserRouter,Link,NavLink,Route,Routes,useLocation,useNavigate} from 'react-router-dom';
@@ -10,8 +10,14 @@ import {AccountLayout,Addresses,Auth,Cart,Checkout,OrderDetail,OrderHistory,Prin
 import {Empty,Message,Heading,Rich,Field} from './ui';
 import {request} from './api';
 import {routeSEO,usePageSEO} from './seo.jsx';
+import {AboutPage} from './reviews';
 import './styles.css';
 
+function WhatsAppIcon({size=24}){
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20.6 11.7a8.6 8.6 0 0 1-12.9 7.5L3 20.5l1.3-4.7a8.6 8.6 0 1 1 16.3-4.1Z"/><path d="m9 7-1.5.5c-.5.3-.5 1.4-.1 2.6 1 3 3.7 5.6 6.7 6 .9.1 1.8-.5 2-1.3l.3-1.1-3-1.5-.8 1c-1.6-.7-2.7-1.9-3.3-3.3l.9-.8L9 7Z"/></svg>;
+}
+function InstagramIcon(){return <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.2" cy="6.9" r="1" fill="currentColor" stroke="none"/></svg>;}
+function YoutubeIcon(){return <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="4"/><path d="m10 9 5 3-5 3Z" fill="currentColor" stroke="none"/></svg>;}
 const Admin=lazy(()=>import('./admin-routes.jsx'));
 const account=Component=><AccountLayout><Component/></AccountLayout>;
 const pages={help:'Contact',faq:'Frequently asked questions',terms:'Terms & conditions',privacy:'Privacy policy',shipping:'Shipping & delivery',returns:'Returns & refunds'};
@@ -42,7 +48,7 @@ function Layout(){
   const seo=routeSEO(location.pathname,location.search);
   usePageSEO(seo.title,undefined,!seo.detail);
   const [query,setQuery]=useState(''),[mobile,setMobile]=useState(false);
-  const social={...(config.social||{}),whatsapp:config.social?.whatsapp||whatsappNumber},admin=location.pathname.startsWith('/admin');
+  const social={...(config.social||{}),whatsapp:config.social?.whatsapp||''},admin=location.pathname.startsWith('/admin');
   useEffect(()=>{window.scrollTo(0,0);setMobile(false);},[location.pathname,location.search]);
   const search=e=>{e.preventDefault();navigate('/shop?q='+encodeURIComponent(query));};
   return <>
@@ -65,7 +71,7 @@ function Layout(){
     <main className={'wrap '+(admin?'workspace-wrap':'')}>
       <Message error={error}/>
       <Suspense fallback={<p role="status">Loading workspace…</p>}><Routes>
-        <Route path="/" element={<Home/>}/><Route path="/shop" element={<Shop/>}/><Route path="/shop/:slug" element={<Detail/>}/>
+        <Route path="/" element={<Home/>}/><Route path="/about" element={<AboutPage/>}/><Route path="/shop" element={<Shop/>}/><Route path="/shop/:slug" element={<Detail/>}/>
         <Route path="/categories" element={<TaxonomyPage/>}/><Route path="/collections" element={<TaxonomyPage collection/>}/>
         <Route path="/journal" element={<Shop blog/>}/><Route path="/journal/:slug" element={<Detail blog/>}/>
         <Route path="/wishlist" element={<Wishlist/>}/><Route path="/cart" element={<Cart/>}/><Route path="/checkout" element={<Checkout/>}/><Route path="/login" element={<Auth/>}/>
@@ -76,12 +82,12 @@ function Layout(){
         <Route path="*" element={<Empty>Page not found. <Link to="/">Return home</Link></Empty>}/>
       </Routes></Suspense>
     </main>
-    {!admin&&<footer className="site-footer"><div className="wrap footer-grid"><div><Link className="brand" to="/"><span className="brand-text">Solvera<span className="brand-accent">Derma</span><small>Advance Skincare Solution</small></span></Link><p>Discover skincare products and build your everyday routine.</p><div className="social-links">{[['instagram',Camera],['facebook',Users],['youtube',Play]].map(([key,Icon])=>social[key]&&<a key={key} href={social[key]} target="_blank" rel="noreferrer" aria-label={key}><Icon size={21}/><span>{key[0].toUpperCase()+key.slice(1)}</span></a>)}{social.email&&<a href={'mailto:'+social.email} aria-label="Email"><Mail size={21}/></a>}{social.whatsapp&&<a href={'https://wa.me/'+social.whatsapp.replace(/\D/g,'')} target="_blank" rel="noreferrer" aria-label="WhatsApp"><MessageCircle size={21}/></a>}</div></div>
-      <div><h3>Explore</h3><Link to="/shop">Shop all</Link><Link to="/categories">Categories</Link><Link to="/collections">Collections</Link><Link to="/journal">Journal</Link></div>
+    {!admin&&<footer className="site-footer"><div className="wrap footer-grid"><div><Link className="brand" to="/"><img className="brand-logo" src="/favicon.png" alt=""/><span className="brand-text">Solvera<span className="brand-accent">Derma</span><small>Advance Skincare Solution</small></span></Link><p>Discover skincare products and build your everyday routine.</p><div className="social-links">{[['instagram',InstagramIcon],['youtube',YoutubeIcon],['facebook',Users]].map(([key,Icon])=>social[key]&&<a key={key} href={social[key]} target="_blank" rel="noreferrer" aria-label={key}><Icon size={23}/></a>)}{social.email&&<a href={'mailto:'+social.email} aria-label="Email"><Mail size={21}/></a>}{social.whatsapp&&<a href={'https://wa.me/'+social.whatsapp.replace(/\D/g,'')} target="_blank" rel="noreferrer" aria-label="WhatsApp"><WhatsAppIcon size={23}/></a>}</div></div>
+      <div><h3>Explore</h3><Link to="/shop">Shop all</Link><Link to="/categories">Categories</Link><Link to="/collections">Collections</Link><Link to="/journal">Journal</Link><Link to="/about">About Us</Link></div>
       <div><h3>Customer care</h3><Link to="/help">Contact</Link><Link to="/faq">FAQs</Link><Link to="/account/orders">Track an order</Link><Link to="/shipping">Shipping</Link><Link to="/returns">Returns</Link></div>
       <div><h3>Information</h3><Link to="/terms">Terms & conditions</Link><Link to="/privacy">Privacy policy</Link><Link to="/account/notifications">Email preferences</Link></div>
     </div><div className="wrap footer-bottom"><span>© {new Date().getFullYear()} SolveraDerma</span><a className="developer-credit" href={whatsappUrl} target="_blank" rel="noreferrer">Developed by {developerName}</a></div></footer>}
-    {social.whatsapp&&!admin&&<a className="whatsapp-float" href={'https://wa.me/'+social.whatsapp.replace(/\D/g,'')+'?text='+encodeURIComponent('Hello SolveraDerma, I need assistance.')} target="_blank" rel="noreferrer" aria-label="Chat on WhatsApp"><MessageCircle size={26}/></a>}
+    {social.whatsapp&&!admin&&<a className="whatsapp-float" href={'https://wa.me/'+social.whatsapp.replace(/\D/g,'')+'?text='+encodeURIComponent('Hello SolveraDerma, I need assistance.')} target="_blank" rel="noreferrer" aria-label="Chat on WhatsApp"><WhatsAppIcon size={26}/></a>}
   </>;
 }
 createRoot(document.getElementById('root')).render(<BrowserRouter><Store><Layout/></Store></BrowserRouter>);

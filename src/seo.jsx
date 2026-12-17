@@ -6,6 +6,10 @@ export const DEFAULT_DESCRIPTION = 'SolveraDerma — Advance Skincare Solution. 
 
 const pageTitles = {
   '/': '',
+  '/about': 'About Us',
+  '/admin/about': 'Manage About Us',
+  '/admin/testimonials': 'Customer Testimonials',
+  '/admin/reviews': 'Product Reviews',
   '/shop': 'Shop All Skincare Products',
   '/categories': 'Shop by Category',
   '/collections': 'Our Collections',
@@ -59,6 +63,10 @@ export function routeSEO(pathname, search = '') {
     title = 'Order Details';
   } else if (/^\/admin\/products\/[^/]+$/.test(path)) {
     title = 'Product Editor';
+  } else if (/^\/admin\/testimonials\/[^/]+$/.test(path)) {
+    title = path.endsWith('/new') ? 'Add Testimonial' : 'Edit Testimonial';
+  } else if (/^\/admin\/reviews\/[^/]+$/.test(path)) {
+    title = 'Review Details';
   } else if (/^\/admin\/posts\/[^/]+$/.test(path)) {
     title = 'Blog Editor';
   }

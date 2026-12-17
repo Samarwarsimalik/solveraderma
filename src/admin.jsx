@@ -34,7 +34,7 @@ export function AdminLayout({children}){
       ['Delivery','/admin/delivery',Truck,['admin']],
       ['Homepage banners','/admin/banners',PanelTop,['admin']],
       ['Contact & social','/admin/social',MessageCircle,['admin']],
-      ['Help & policies','/admin/policies',FileText,['admin']]
+      ['Help & policies','/admin/policies',FileText,['admin']],['About Us','/admin/about',FileText,['admin']],['Customer testimonials','/admin/testimonials',MessageCircle,['admin']],['Product reviews','/admin/reviews',MessageCircle,['admin']]
     ]]
   ];
   return <div className="dashboard admin admin-refresh"><aside className="sidebar admin-sidebar">
