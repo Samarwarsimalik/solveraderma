@@ -9,9 +9,19 @@ import {money} from './api';
 import {Empty,Field,Heading,Image,Load,Message,Rich,useLoad} from './ui';
 
 const plain=value=>new DOMParser().parseFromString(value||'','text/html').body.textContent;
+function WishlistHeart({item,detail=false}){
+  const {savedIds,wishlist,ready}=useStore(),[busy,setBusy]=useState(false),[error,setError]=useState('');
+  const saved=savedIds.includes(item._id);
+  async function toggle(){
+    setBusy(true);setError('');
+    try{await wishlist(item._id,!saved);}catch(e){setError(e.message);}finally{setBusy(false);}
+  }
+  return <><button type="button" className={detail?'outline product-save':'product-heart '+(saved?'is-saved':'')} aria-label={(saved?'Remove from wishlist: ':'Add to wishlist: ')+item.title} title={saved?'Remove from wishlist':'Add to wishlist'} aria-pressed={saved} disabled={!ready||busy} onClick={toggle}><Heart size={20} fill={saved?'currentColor':'none'}/>{detail&&(saved?'Saved':'Save')}</button>{error&&<span role="alert" className={detail?'notice error':'wishlist-error'}>{error}</span>}</>;
+}
 export function Card({item,blog}){
   const photo=blog?item.featured:item.images?.[0];
-  const {add}=useStore(),[notice,setNotice]=useState('');
+  const {add,cart,ready}=useStore(),[notice,setNotice]=useState('');
+  const inCart=cart.some(row=>row.product===item._id);
   const soldOut=!blog&&!(item.variants||[]).some(v=>v.stock>0);
   const stock=!blog?(item.variants||[]).reduce((sum,v)=>sum+Math.max(0,v.stock||0),0):0;
   const variants=!blog&&(soldOut?item.variants:item.variants.filter(v=>v.stock>0));
@@ -21,7 +31,7 @@ export function Card({item,blog}){
     <div className="card-copy"><p className="label">{item.category}</p><h3>{item.title}</h3>
       {blog?<><p className="blog-date">{item.publishAt?new Date(item.publishAt).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Kolkata'}):''}</p><p>{plain(item.excerpt)}</p></>:variant&&<p className="card-price">{item.variants.length>1?'From ':''}{money(variant.price)} {variant.compare&&<del>{money(variant.compare)}</del>}</p>}
       {!blog&&<p className={'stock-label '+(soldOut?'out':'')}>{soldOut?'Out of stock':stock+' in stock'}</p>}{blog&&<span className="read-more">Read article <ArrowUpRight size={15}/></span>}
-    </div></Link>{!blog&&variant&&<div className="card-action">{soldOut?<button disabled>Coming soon</button>:item.variants.length===1?<button disabled={!variant.stock} onClick={()=>setNotice(add(item._id,variant,1)?'Added to bag':'Quantity limit reached')}><ShoppingBag size={16}/>{variant.stock?'Add to bag':'Coming soon'}</button>:<Link className="button outline" to={'/shop/'+item.slug}>Choose options</Link>}{notice&&<small role="status">{notice}</small>}</div>}</article>;
+    </div></Link>{!blog&&<WishlistHeart item={item}/>}{!blog&&variant&&<div className="card-action">{soldOut?<button disabled>Coming soon</button>:item.variants.length===1?<button className="cart-add" disabled={!ready||!variant.stock} onClick={()=>setNotice(add(item._id,variant,1)?'Added to cart':'Quantity limit reached')}><ShoppingBag size={16}/>{variant.stock?'Add to Cart':'Coming soon'}</button>:<Link className="button outline" to={'/shop/'+item.slug}>Choose options</Link>}{notice&&<small role="status">{notice}</small>}{inCart&&<Link to="/cart" className="button outline view-bag"><ShoppingBag size={16}/> View Bag</Link>}</div>}</article>;
 }
 export function Cards({items,blog}){return items.length?<div className={'cards '+(blog?'blog-grid':'')}>{items.map(item=><Card key={item._id} item={item} blog={blog}/>)}</div>:
   <Empty>{blog?'No articles found.':'No products found.'}</Empty>;}
@@ -76,16 +86,13 @@ export function Shop({blog=false}){
   return <><p className="breadcrumb"><Link to="/">Home</Link> / {blog?'Journal':name||'Shop'}</p>{blog?<div className="journal-banner"><div><h1>The Journal</h1><p>Explore product guides and everyday skincare inspiration.</p></div><img src="/images/journal.jpg" alt="Living room"/></div>:name?<div className="taxonomy-banner"><div><h1>{name}</h1><Rich html={detail?.description||'Discover pieces from this selection.'}/></div><Image image={detail?.banner||detail?.image} /></div>:<Heading title="Shop all"/>}<Load record={record}>{items=><Catalog items={items} blog={blog}/>}</Load></>;
 }
 export function ProductView({item,preview=false}){
-  const {user,add,wishlist}=useStore();
+  const {cart,add,ready}=useStore();
   const [position,setPosition]=useState(0);
   const gallery=[...(item.images||[]).map(x=>({...x,kind:"image"})),...(item.videos||[]).map(x=>({...x,kind:"video"}))];
   const active=gallery[position]||gallery[0];
   const [key,setKey]=useState(item.variants.find(v=>v.stock)?.id||item.variants[0]?.id);
   const [quantity,setQuantity]=useState(1),[message,setMessage]=useState({});
-  const variant=item.variants.find(v=>v.id===key),saved=user?.wishlist?.includes(item._id);
-  async function save(){
-    try{await wishlist(item._id);setMessage({});}catch(error){setMessage({error:error.message});}
-  }
+  const variant=item.variants.find(v=>v.id===key),inCart=cart.some(row=>row.product===item._id);
   return <>
     <section className="product-layout"><div className="gallery">{active?.kind==="video"?<video key={active.src} src={active.src} controls preload="metadata" className="gallery-video"/>:<Image image={active}/>}
       {gallery.length>1&&<div className="thumbnails">{gallery.map((photo,index)=><button type="button" key={index} aria-label={photo.alt||'Product image '+(index+1)} aria-pressed={index===position} onClick={()=>setPosition(index)}>{photo.kind==="video"?<span className="video-thumb"><Play size={24}/></span>:<Image image={photo}/>}</button>)}</div>}
@@ -96,13 +103,13 @@ export function ProductView({item,preview=false}){
         <p className="price">{money(variant.price)} {variant.compare&&<del>{money(variant.compare)}</del>}</p>
         <p className="muted">SKU {variant.sku} · {variant.stock?variant.stock+' in stock':'Coming soon — out of stock'}</p>
         {!preview&&<div className="actions"><input className="qty" aria-label="Quantity" type="number" min="1" max={Math.min(25,variant.stock)||1} value={quantity} onChange={e=>setQuantity(Number(e.target.value))}/>
-          <button disabled={!variant.stock||!Number.isInteger(quantity)||quantity<1||quantity>Math.min(25,variant.stock)}
-            onClick={()=>setMessage(add(item._id,variant,quantity)?{note:'Added to bag.'}:{error:'Maximum available quantity reached.'})}><ShoppingBag size={17}/> {variant.stock?'Add to bag':'Coming soon'}</button>
-          {user?<button className="outline" aria-pressed={saved} onClick={save}><Heart size={17}/>{saved?'Saved':'Save'}</button>:
-            <Link className="button outline" to="/login" state={{from:'/shop/'+item.slug}}><Heart size={17}/> Save</Link>}
+          <button className="cart-add" disabled={!ready||!variant.stock||!Number.isInteger(quantity)||quantity<1||quantity>Math.min(25,variant.stock)}
+            onClick={()=>setMessage(add(item._id,variant,quantity)?{note:'Added to cart.'}:{error:'Maximum available quantity reached.'})}><ShoppingBag size={17}/> {variant.stock?'Add to Cart':'Coming soon'}</button>
+          <WishlistHeart item={item} detail/>
         </div>}
       </>}
       <Message {...message}/>
+      {!preview&&inCart&&<Link className="button outline view-bag" to="/cart"><ShoppingBag size={18}/> View Bag</Link>}
     </div></section>
     <section className="detail-content"><Rich html={item.body}/>
       {Boolean(item.features.length)&&<section><h2>Features</h2><ul>{item.features.map((item,i)=><li key={i}>{item}</li>)}</ul></section>}

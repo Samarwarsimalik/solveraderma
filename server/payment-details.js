@@ -17,3 +17,26 @@ export function stripeDetails(intent,checkout){
 export function razorpayPrefill(choice){
   return ['card','upi','gpay','paytm'].includes(choice)?{checkout:{prefill:{method:choice==='card'?'card':'upi'}}}:undefined;
 }
+
+// Leave the hosted checkout unfiltered. General dashboard offers are shown by
+// Razorpay; optional IDs restrict the offer list without forcing any offer.
+export function razorpayCheckoutOptions(ids=''){
+  const offers=[...new Set(String(ids).split(/[\s,]+/).filter(Boolean))];
+  if(offers.some(id=>!/^offer_[A-Za-z0-9]+$/.test(id)))throw Error('Invalid RAZORPAY_OFFER_IDS');
+  return offers.length?{order:{offers}}:undefined;
+}
+export function razorpayOriginalTotal(order){
+  return order.amounts.total+(order.amounts.razorpayOfferDiscount||0);
+}
+// A discounted capture is accepted only against an authenticated fully paid,
+// non-partial payment link and its matching provider order/payment.
+export function verifiedRazorpayAmounts(order,link,payment){
+  const original=razorpayOriginalTotal(order);
+  const amount=payment?.amount;
+  if(link.status!=='paid'||link.accept_partial!==false||!Number.isSafeInteger(amount)||amount<=0||amount>original||
+    payment.status!=='captured'||payment.currency!=='INR'||![original,amount].includes(link.amount_paid)||
+    (link.order_id&&payment.order_id!==link.order_id)||
+    (amount<original&&(!link.order_id||payment.order_id!==link.order_id)))return null;
+  const rebate=original-amount;
+  return {...order.amounts,total:amount,discount:(order.amounts.discount||0)-(order.amounts.razorpayOfferDiscount||0)+rebate,razorpayOfferDiscount:rebate};
+}

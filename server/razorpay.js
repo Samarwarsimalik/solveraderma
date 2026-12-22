@@ -1,5 +1,5 @@
 import express from 'express';
-import {razorpayDetails,razorpayPrefill} from './payment-details.js';
+import {razorpayDetails,razorpayCheckoutOptions,razorpayOriginalTotal,verifiedRazorpayAmounts} from './payment-details.js';
 import {createHmac,timingSafeEqual} from 'node:crypto';
 import {Order} from './models.js';
 import {env,fail,origin,txn,hash} from './core.js';
@@ -27,18 +27,17 @@ async function findLink(order){
   return matching.length?api('/payment_links/'+encodeURIComponent(matching[0].id)):null;
 }
 export function validateLink(order,link){
-  if(!valid(link?.id,'plink')||link.reference_id!==reference(order)||link.currency!=='INR'||link.amount!==order.amounts.total||link.accept_partial!==false||(order.razorpayLink&&order.razorpayLink!==link.id))fail(409,'Payment reference or amount does not match.');
+  if(!valid(link?.id,'plink')||link.reference_id!==reference(order)||link.currency!=='INR'||link.amount!==razorpayOriginalTotal(order)||link.accept_partial!==false||(order.razorpayLink&&order.razorpayLink!==link.id))fail(409,'Payment reference or amount does not match.');
   return true;
 }
 async function sync(order,link,releaseStock){
   validateLink(order,link);
   let payment=null;
   if(link.status==='paid'){
-    if(link.amount_paid!==order.amounts.total)fail(409,'Paid amount does not match.');
     const captured=(link.payments||[]).filter(p=>valid(p.payment_id,'pay'));
     if(captured.length!==1)fail(409,'Payment reference is unavailable. Contact support.');
     payment=await api('/payments/'+captured[0].payment_id);
-    if(payment.id!==captured[0].payment_id||payment.status!=='captured'||payment.amount!==order.amounts.total||payment.currency!=='INR'||(link.order_id&&payment.order_id!==link.order_id))fail(409,'Payment capture has not been verified.');
+    if(payment.id!==captured[0].payment_id||!verifiedRazorpayAmounts(order,link,payment))fail(409,'Payment capture has not been verified.');
   }
   await txn(async session=>{
     const current=await Order.findOne({_id:order._id,method:'razorpay'}).session(session);
@@ -46,7 +45,7 @@ async function sync(order,link,releaseStock){
     validateLink(current,link);
     current.razorpayLink=link.id;
     if(payment&&['awaiting','expired','cancelled'].includes(current.payment)){
-      const late=current.payment!=='awaiting';current.razorpayPayment=payment.id;current.payment='paid';current.paidAt=new Date();current.paymentDetails=razorpayDetails(payment);
+      const late=current.payment!=='awaiting';current.razorpayPayment=payment.id;current.payment='paid';current.paidAt=new Date();current.paymentDetails=razorpayDetails(payment);current.amounts=verifiedRazorpayAmounts(current,link,payment);
       if(!late){current.fulfillment='confirmed';current.deliveryEstimate=deliveryEstimate(current.amounts,current.paidAt);}
       current.timeline.push(event(late?'late_payment_requires_refund':'confirmed'));
       await notice(current,late?'payment_received_contact_support':'order_confirmed',session);
@@ -61,7 +60,8 @@ export async function openRazorpay(order,releaseStock){
   if(order.payment!=='awaiting')return {order};
   let link=await findLink(order);
   if(!link&&Date.now()<+order.expiresAt-60000){
-    try{link=await api('/payment_links','POST',{amount:order.amounts.total,currency:'INR',accept_partial:false,reference_id:reference(order),expire_by:Math.floor(+order.expiresAt/1000),description:'SolveraDerma order '+String(order._id),customer:{name:order.address.name,...(order.email?{email:order.email}:{}),contact:order.address.phone},notify:{sms:false,email:false},reminder_enable:false,callback_url:origin+'/account/orders/'+order._id,callback_method:'get',...(razorpayPrefill(order.paymentChoice)?{options:razorpayPrefill(order.paymentChoice)}:{})});}
+    const options=razorpayCheckoutOptions(env.RAZORPAY_OFFER_IDS);
+    try{link=await api('/payment_links','POST',{amount:order.amounts.total,currency:'INR',accept_partial:false,reference_id:reference(order),expire_by:Math.floor(+order.expiresAt/1000),description:'SolveraDerma order '+String(order._id),customer:{name:order.address.name,...(order.email?{email:order.email}:{}),contact:order.address.phone},notify:{sms:false,email:false},reminder_enable:false,callback_url:origin+'/account/orders/'+order._id,callback_method:'get',...(options?{options}:{})});}
     catch(error){link=await findLink(order);if(!link)throw error;}
   }
   if(!link)return {order};

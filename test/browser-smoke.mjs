@@ -75,9 +75,9 @@ export async function browserSmoke({origin,admin,buyer,png}){
     await customer.route('https://tile.openstreetmap.org/**',route=>route.fulfill({contentType:'image/png',body:png}));
     const shop=await customer.newPage();shop.setDefaultTimeout(10000);
     await shop.goto(origin+'/shop/browser-oak-tray');
-    await shop.getByRole('button',{name:'Add to bag'}).click();
-    await shop.getByText('Added to bag.').waitFor();
-    await shop.getByRole('link',{name:/Bag 1/}).click();
+    await shop.getByRole('button',{name:'Add to Cart'}).click();
+    await shop.getByRole('dialog',{name:/Your Bag/}).waitFor();
+    await shop.getByRole('dialog').getByRole('link',{name:'View Bag',exact:true}).click();
     await shop.getByRole('link',{name:'Continue to checkout'}).click();
     await shop.getByRole('button',{name:'Use my current location'}).click();
     await shop.getByRole('button',{name:'Confirm delivery pin'}).click();
@@ -100,8 +100,8 @@ export async function browserSmoke({origin,admin,buyer,png}){
     await denied.addInitScript(()=>{Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition(_ok,error){error({code:1});}}});});
     const manual=await denied.newPage();
     await manual.goto(origin+'/shop/browser-oak-tray');
-    await manual.getByRole('button',{name:'Add to bag'}).click();
-    await manual.getByRole('link',{name:/Bag 1/}).click();
+    await manual.getByRole('button',{name:'Add to Cart'}).click();
+    await manual.getByRole('dialog').getByRole('link',{name:'View Bag',exact:true}).click();
     await manual.getByRole('link',{name:'Continue to checkout'}).click();
     await manual.getByRole('button',{name:'Use my current location'}).click();
     await manual.getByText('Location permission denied. Enter your address below.').waitFor();
@@ -110,7 +110,7 @@ export async function browserSmoke({origin,admin,buyer,png}){
       await manual.getByLabel(name,{exact:true}).fill(value);
     }
     await manual.getByRole('button',{name:'Review final total'}).click();
-    await manual.getByRole('button',{name:'Open secure payment'}).waitFor();
+    await manual.getByRole('button',{name:/Pay Now/}).waitFor();
     console.log('PASS: real UI editor/media/HTML round trip, published page, cart, allowed and denied geolocation, manual quote, COD OTP and saved pin');
   }finally{await browser.close();}
 }

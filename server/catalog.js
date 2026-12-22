@@ -140,7 +140,10 @@ export function catalog(app){
   });
   app.patch('/api/admin/inquiries/:id',signed,permit('admin','staff'),async(req,res)=>{const status=req.body?.status;if(!['new','resolved'].includes(status))fail(400,'Invalid status.');const item=await Inquiry.findByIdAndUpdate(id(req.params.id),{status},{returnDocument:'after'});if(!item)fail(404,'Inquiry not found.');res.json(item);});
 
-  app.get('/api/products',async(req,res)=>res.json(await Product.find(productPublic,productFields).sort({updatedAt:-1}).limit(400).lean()));
+  app.get('/api/products',async(req,res)=>{
+    const ids=req.query.ids===undefined?null:list(String(req.query.ids).split(','),'products',100).map(id);
+    res.json(await Product.find(ids?{...productPublic,_id:{$in:ids}}:productPublic,productFields).sort({updatedAt:-1}).limit(400).lean());
+  });
   app.get('/api/products/:slug',async(req,res)=>{
     const item=await Product.findOne({...productPublic,slug:req.params.slug}).lean();
     if(!item)fail(404,'Product not found.');
@@ -156,7 +159,7 @@ export function catalog(app){
   });
   app.get('/api/config',async(req,res)=>{
     const cfg=await getSettings();
-    res.json({collections:cfg.collections,categories:cfg.categories,categoryMedia:(cfg.categoryMedia||[]).map(r=>({...r,description:readRich(r.description)})),collectionMedia:(cfg.collectionMedia||[]).map(r=>({...r,description:readRich(r.description)})),banners:(cfg.banners||[]).map(r=>({...r,description:readRich(r.description)})),social:cfg.social||{},policies:publicPolicies(cfg.policies),returnDays:cfg.returnDays,razorpay:Boolean(env.RAZORPAY_KEY_ID&&env.RAZORPAY_KEY_SECRET),google:Boolean(env.GOOGLE_CLIENT_ID&&env.GOOGLE_CLIENT_SECRET),online:Boolean(env.STRIPE_SECRET_KEY),phoneAuth:smsEnabled(),codRefundAvailable:refundStorageEnabled(),codPayoutAvailable:codPayoutEnabled(),cod:cfg.cod,
+    res.json({collections:cfg.collections,categories:cfg.categories,categoryMedia:(cfg.categoryMedia||[]).map(r=>({...r,description:readRich(r.description)})),collectionMedia:(cfg.collectionMedia||[]).map(r=>({...r,description:readRich(r.description)})),banners:(cfg.banners||[]).map(r=>({...r,description:readRich(r.description)})),social:cfg.social||{},policies:publicPolicies(cfg.policies),returnDays:cfg.returnDays,razorpay:Boolean(env.RAZORPAY_KEY_ID&&env.RAZORPAY_KEY_SECRET),google:Boolean(env.GOOGLE_CLIENT_ID&&env.GOOGLE_CLIENT_SECRET),online:Boolean(env.RAZORPAY_KEY_ID&&env.RAZORPAY_KEY_SECRET),phoneAuth:smsEnabled(),codRefundAvailable:refundStorageEnabled(),codPayoutAvailable:codPayoutEnabled(),cod:cfg.cod,
       map:{tile:env.MAP_TILE_URL||'https://tile.openstreetmap.org/{z}/{x}/{y}.png',attribution:env.MAP_TILE_ATTRIBUTION||'© OpenStreetMap contributors',reverse:Boolean(env.REVERSE_GEOCODE_URL)}});
   });
   app.post('/api/checkout/reverse',signed,async(req,res)=>{

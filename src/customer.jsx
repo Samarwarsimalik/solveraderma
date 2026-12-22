@@ -1,7 +1,7 @@
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import {paymentChoices,paymentLabel,gatewayLabel,paymentReference} from '../shared/commerce.js';
 import {Link,NavLink,useLocation,useNavigate,useParams} from 'react-router-dom';
-import {CreditCard,Smartphone,Mail,MapPin,Truck,UserRound,Heart,Bell,Headphones,LogOut,Camera} from 'lucide-react';
+import {CreditCard,Smartphone,Mail,MapPin,Truck,UserRound,Heart,Bell,Headphones,LogOut,Camera,LockKeyhole} from 'lucide-react';
 import {request,money,nice} from './api';
 import {useStore} from './state';
 import {AddressForm,emptyAddress} from './location';
@@ -70,10 +70,8 @@ export function Auth(){
   </div>;
 }
 export function Wishlist(){
-  const {user,ready}=useStore(),record=useLoad('/products');
-  return <><Heading title="Wishlist"/>{!ready?<p>Loading…</p>:!user?<AccountRequired/>:<Load record={record}>
-    {items=><Cards items={items.filter(item=>user.wishlist.includes(item._id))}/>}
-  </Load>}</>;
+  const {user,ready,savedIds}=useStore(),record=useLoad(savedIds.length?'/products?ids='+encodeURIComponent(savedIds.join(',')):null);
+  return <><Heading title="Wishlist"/>{!ready?<p>Loading…</p>:<>{!user&&<p className="muted">Saved on this device. <Link to="/login" state={{from:'/wishlist'}}>Sign in</Link> to sync your wishlist.</p>}{savedIds.length?<Load record={record}>{items=><Cards items={items}/>}</Load>:<Empty>Your wishlist is empty. <Link to="/shop">Discover products</Link></Empty>}</>}</>;
 }
 function CartContents({items}){
   const {cart,updateCart}=useStore();
@@ -86,7 +84,7 @@ function CartContents({items}){
   if(!lines.length)return <Empty>Your bag is empty. <Link to="/shop">Browse the shop</Link></Empty>;
   return <div className="columns"><section className="panel">
     {lines.map(line=><div className="bag-line" key={line.product+':'+line.variant}>
-      <Image image={line.item?.images[0]}/><div><strong>{line.item?.title||'Product unavailable'}</strong>
+      <Image image={line.item?.images?.[0]}/><div><strong>{line.item?.title||'Product unavailable'}</strong>
         <p>{line.option?line.option.label+' · '+money(line.option.price):'Remove this item before checkout.'}</p>
         <div className="actions"><button className="outline" onClick={()=>update(line,line.quantity-1)} aria-label="Decrease quantity">−</button>
           <span>{line.quantity}</span><button className="outline" aria-label="Increase quantity" disabled={!line.option||line.quantity>=Math.min(line.option.stock,25)}
@@ -95,10 +93,10 @@ function CartContents({items}){
     </div>)}
   </section><section className="panel"><h2>Estimated subtotal</h2><p className="price">{money(total)}</p>
     <p className="muted">Delivery and tax are calculated for your confirmed address.</p>
-    <Link to="/checkout" className="button">Continue to checkout</Link>
+    {lines.every(row=>row.option&&row.quantity<=row.option.stock)?<Link to="/checkout" className="button cart-add">Continue to checkout</Link>:<p className="notice error">Please remove unavailable items or update the quantity.</p>}
   </section></div>;
 }
-export function Cart(){const record=useLoad('/products');return <><Heading title="Shopping bag"/><Load record={record}>{items=><CartContents items={items}/>}</Load></>;}
+export function Cart(){const {cart}=useStore();const ids=[...new Set(cart.map(row=>row.product))].sort().join(',');const record=useLoad(ids?'/products?ids='+encodeURIComponent(ids):null);return <><Heading title="Shopping bag"/>{ids?<Load record={record}>{items=><CartContents items={items}/>}</Load>:<CartContents items={[]}/>}</>;}
 export function Breakdown({amounts}){
   return <dl className="breakdown">
     {[['subtotal','Subtotal'],['discount','Discount'],['shipping','Delivery'],['tax','Tax'],['total','Total']].map(([key,name])=>
@@ -110,9 +108,17 @@ export function Checkout(){
   const [address,setAddress]=useState(emptyAddress),[coupon,setCoupon]=useState(''),[quote,setQuote]=useState(null),
     [choice,setChoice]=useState(''),[otp,setOtp]=useState(false),[demo,setDemo]=useState(''),[code,setCode]=useState(''),
     [saveAddress,setSaveAddress]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState({});
-  const choices=quote?(quote.paymentOptions||paymentChoices(quote.amounts,{stripe:config.online,razorpay:config.razorpay})):[];
-  const selected=choices.find(row=>row.id===choice&&row.enabled);
-  const method=selected?.gateway;
+  const addressForm=useRef(null);
+  const catalogIds=[...new Set(cart.map(row=>row.product))].sort().join(',');
+  const catalog=useLoad(catalogIds?'/products?ids='+encodeURIComponent(catalogIds):null);
+  const previewLines=cart.map(line=>{const product=catalog.data?.find(p=>p._id===line.product),variant=product?.variants.find(v=>v.id===line.variant);return {...line,image:product?.images?.[0],title:product?.title,option:variant?.label,price:variant?.price};});
+  const summaryLines=quote?.lines||previewLines;
+  const estimated=previewLines.reduce((sum,line)=>sum+(line.price||0)*line.quantity,0);
+  const choices=quote?(quote.paymentOptions||paymentChoices(quote.amounts,{razorpay:config.razorpay})):paymentChoices({total:1,cod:config.cod===true},{razorpay:config.razorpay});
+  const activeChoice=choice||choices.find(row=>row.enabled)?.id||'';
+  const chosen=choices.find(row=>row.id===activeChoice);
+  const selected=chosen?.enabled?chosen:null;
+  const method=chosen?.gateway;
   const verification=quote?.codVerification||'account',needsCode=verification!=='account';
   const cartIdentity=JSON.stringify(cart);
   function clear(){setQuote(null);setOtp(false);setDemo('');setCode('');setMessage({});}
@@ -120,10 +126,10 @@ export function Checkout(){
   function setLocation(value){setAddress(value);clear();}
   const payload=()=>({items:cart,address,coupon});
   async function calculate(event){
-    event.preventDefault();setBusy(true);setMessage({});
+    event?.preventDefault();setBusy(true);setMessage({});
     try{
       await flush();const priced=await request('/checkout/quote','POST',payload());
-      setQuote(priced);const options=priced.paymentOptions||paymentChoices(priced.amounts,{stripe:config.online,razorpay:config.razorpay});setChoice(options.find(row=>row.enabled)?.id||'');setOtp(false);setCode('');setDemo('');
+      setQuote(priced);setChoice(activeChoice||priced.paymentOptions?.find(o=>o.enabled)?.id||'');setOtp(false);setCode('');setDemo('');
     }catch(error){setMessage({error:error.message});}
     finally{setBusy(false);}
   }
@@ -133,12 +139,18 @@ export function Checkout(){
     catch(error){setMessage({error:error.message});}finally{setBusy(false);}
   }
   async function place(event){
-    event.preventDefault();if(!selected)return;setBusy(true);setMessage({});
+    event.preventDefault();
+    if(!quote){
+      if(!addressForm.current?.reportValidity()){setMessage({error:'Please complete your delivery address before making payment.'});return;}
+      await calculate();return;
+    }
+    if(!selected){setMessage({error:'Choose an available payment method for your delivery address.'});return;}
+    setBusy(true);setMessage({});
     try{
       await flush();
-      const tokenKey='hh-checkout:'+user.id+':'+choice+':'+quote.fingerprint;
+      const tokenKey='hh-checkout:'+user.id+':'+activeChoice+':'+quote.fingerprint;
       const requestId=sessionStorage.getItem(tokenKey)||crypto.randomUUID();sessionStorage.setItem(tokenKey,requestId);
-      const result=await request('/orders','POST',{...payload(),requestId,fingerprint:quote.fingerprint,method,paymentChoice:choice,code,saveAddress});
+      const result=await request('/orders','POST',{...payload(),requestId,fingerprint:quote.fingerprint,method,paymentChoice:activeChoice,code,saveAddress});
       updateCart([],false);sessionStorage.removeItem(tokenKey);
       if(result.url)location.assign(result.url);
       else navigate('/account/orders/'+result.order._id,{replace:true});
@@ -149,39 +161,42 @@ export function Checkout(){
   if(!ready)return <p>Loading checkout…</p>;
   if(!user)return <Empty><Link className="button" to="/login" state={{from:'/checkout'}}>Sign in to place your order</Link></Empty>;
   if(!cart.length)return <Empty>Your bag is empty. <Link to="/shop">Browse the shop</Link></Empty>;
-  return <><Heading title="Checkout"/><Message {...message}/><div className="columns">
-    <section className="panel"><h2>Delivery address</h2>
+  return <><Heading title="Checkout"/><div className="columns checkout-columns">
+    <section className="panel sticky checkout-payment"><div className="checkout-block-title"><h2>Order summary</h2><span>{cart.reduce((sum,line)=>sum+line.quantity,0)} items</span></div>
+      <div className="checkout-summary-lines">{summaryLines.map(line=><div className="checkout-summary-line" key={line.product+':'+line.variant}><Image image={line.image}/><div><strong>{line.title||'Loading product…'}</strong><small>{line.option||''} · Qty {line.quantity}</small></div>{Number.isFinite(line.price)&&<strong>{money(line.price*line.quantity)}</strong>}</div>)}</div>
+      {!quote?<div className="checkout-estimate"><div><strong>Subtotal</strong><strong>{catalog.data?money(estimated):'—'}</strong></div><small>Delivery and tax calculated after your address.</small></div>:<>
+        <Breakdown amounts={quote.amounts}/>{Number.isInteger(quote.amounts.deliveryMinDays)&&<p className="delivery-estimate"><Truck size={18}/> Estimated delivery: {quote.amounts.deliveryMinDays}–{quote.amounts.deliveryMaxDays} calendar days after confirmation</p>}
+      </>}
+        <form onSubmit={place}><fieldset disabled={busy}>
+          <div className="checkout-block-title payment-heading"><h3 className="payment-title">Payment method</h3><span><LockKeyhole size={14}/> Secure checkout</span></div>
+          <div className="payment-options">{choices.map(option=><label key={option.id} className={'payment-option '+(activeChoice===option.id?'selected ':'')+(!option.enabled?'unavailable':'')}>
+            <input type="radio" name="method" value={option.id} checked={activeChoice===option.id} disabled={!option.enabled} onChange={()=>{setChoice(option.id);setMessage({});}}/>
+            <span className="payment-icon" aria-hidden="true">{option.id==='cod'?<Truck size={22}/>:<CreditCard size={22}/>}</span>
+            <span className="payment-copy"><strong>{option.label}</strong><small>{option.enabled?(!quote&&option.id==='cod'?'Availability confirmed after delivery address':option.description):option.reason}</small></span>
+            {!option.enabled&&<small className="payment-unavailable">Unavailable</small>}
+          </label>)}</div>
+          {!choices.some(row=>row.enabled)&&<p className="notice error">No payment method is currently available. Contact support or change your delivery address.</p>}
+          {method==='cod'&&quote?.amounts.cod&&needsCode&&<>
+            <button type="button" className="outline" onClick={sendCode}>{otp?'Resend verification code':verification==='email'?'Send email code':'Send phone code'}</button>
+            {demo&&<p className="muted">Development code: {demo}</p>}
+            {otp&&<Field label={verification==='email'?'Email verification code':'Phone verification code'} value={code} pattern="[0-9]{6}" required inputMode="numeric" onChange={e=>setCode(e.target.value)}/>}
+          </>}
+          {method==='razorpay'&&<p className="muted">Payment options and available offers open after you select Pay Now. On a supported phone, select your UPI app in Razorpay; on desktop, scan the QR code.</p>}
+          <Message {...message}/>
+          {quote&&chosen&&!chosen.enabled&&<p role="alert" className="notice error">This payment method is unavailable for your address. Please select another option.</p>}
+          <button className="checkout-pay-button" disabled={Boolean(quote&&(!selected||(method==='cod'&&needsCode&&(!otp||code.length!==6))))}>{method==='cod'?'Confirm COD order':quote?'Pay Now · '+money(quote.amounts.total):'Pay Now'}</button>
+        </fieldset></form>
+    </section>
+    <section className="panel checkout-address"><div className="checkout-block-title"><h2>Delivery address</h2><span><MapPin size={15}/> India</span></div>
       {Boolean(user.addresses.length)&&<Field label="Saved address"><select defaultValue="" onChange={e=>setLocation(user.addresses.find(a=>a.id===e.target.value)||emptyAddress)}>
         <option value="">Enter a new address</option>{user.addresses.map(a=><option key={a.id} value={a.id}>{a.label} · {a.postal}</option>)}
       </select></Field>}
-      <form onSubmit={calculate}><fieldset disabled={busy}>
+      <form ref={addressForm} onSubmit={calculate}><fieldset disabled={busy}>
         <AddressForm value={address} onChange={setLocation} location mapConfig={config.map||{}}/>
         <Field label="Coupon code" value={coupon} onChange={e=>{setCoupon(e.target.value);clear();}}/>
         <label className="check"><input type="checkbox" checked={saveAddress} onChange={e=>setSaveAddress(e.target.checked)}/> Save this address to my account</label>
         <button type="submit">{busy?'Please wait…':'Review final total'}</button>
       </fieldset></form>
-    </section>
-    <section className="panel sticky"><h2>Order summary</h2>
-      {!quote?<p className="muted">Confirm your address to calculate delivery, tax and the final total.</p>:<>
-        {quote.lines.map(line=><p key={line.product+line.variant}>{line.quantity} × {line.title} · {line.option}</p>)}
-        <Breakdown amounts={quote.amounts}/>{Number.isInteger(quote.amounts.deliveryMinDays)&&<p className="delivery-estimate"><Truck size={18}/> Estimated delivery: {quote.amounts.deliveryMinDays}–{quote.amounts.deliveryMaxDays} calendar days after confirmation</p>}
-        <form onSubmit={place}><fieldset disabled={busy}>
-          <h3 className="payment-title">Choose payment method</h3>
-          <div className="payment-options">{choices.map(option=><label key={option.id} className={'payment-option '+(choice===option.id?'selected ':'')+(!option.enabled?'unavailable':'')}>
-            <input type="radio" name="method" value={option.id} checked={choice===option.id} disabled={!option.enabled} onChange={()=>{setChoice(option.id);setMessage({});}}/>
-            <span className="payment-icon" aria-hidden="true">{option.id==='card'?<CreditCard size={22}/>:option.id==='cod'?<Truck size={22}/>:option.id==='gpay'?<span className="google-mark">G</span>:option.id==='paytm'?<b className="paytm-mark">Paytm</b>:<Smartphone size={22}/>}</span>
-            <span className="payment-copy"><strong>{option.label}</strong><small>{option.enabled?option.description:option.reason}</small></span>
-            {!option.enabled&&<small className="payment-unavailable">Unavailable</small>}
-          </label>)}</div>
-          {!choices.some(row=>row.enabled)&&<p className="notice error">No payment method is currently available. Contact support or change your delivery address.</p>}
-          {method==='cod'&&quote.amounts.cod&&needsCode&&<>
-            <button type="button" className="outline" onClick={sendCode}>{otp?'Resend verification code':verification==='email'?'Send email code':'Send phone code'}</button>
-            {demo&&<p className="muted">Development code: {demo}</p>}
-            {otp&&<Field label={verification==='email'?'Email verification code':'Phone verification code'} value={code} pattern="[0-9]{6}" required inputMode="numeric" onChange={e=>setCode(e.target.value)}/>}
-          </>}
-          <button disabled={!selected||(method==='cod'&&needsCode&&(!otp||code.length!==6))}>{method==='cod'?'Confirm COD order':choice==='gpay'?'Continue to Google Pay':choice==='paytm'?'Continue to Paytm':choice==='upi'?'Continue to UPI':'Continue to secure card payment'}</button>
-        </fieldset></form>
-      </>}
     </section>
   </div></>;
 }

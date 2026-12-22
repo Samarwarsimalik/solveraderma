@@ -48,3 +48,13 @@ test('salted password hashes are distinct and verify only the correct password',
   assert(await passwordMatches(password,one));
   assert(!await passwordMatches('wrong password phrase',one));
 });
+
+test('All India delivery zone is a PIN-specific fallback and specific regions take priority',()=>{
+ const settings={zones:[{name:'All Over India',prefix:'',fee:5000,cod:true,deliveryMinDays:3,deliveryMaxDays:7},{name:'Lucknow',prefix:'226',fee:1000,cod:false}],cod:true,taxBps:0,coupons:[]};
+ const items=[{price:10000,quantity:1}];
+ const national=priceBreakdown(items,settings,'400001','');
+ assert.equal(national.zone,'All Over India');assert.equal(national.shipping,5000);assert.equal(national.cod,true);assert.equal(national.deliveryMaxDays,7);
+ assert.equal(priceBreakdown(items,settings,'226001','').zone,'Lucknow');
+ assert.equal(priceBreakdown(items,settings,'226001','').cod,false);
+ for(const pin of ['A1B2C3','000001','22600','1234567'])assert.throws(()=>priceBreakdown(items,settings,pin,''),/unavailable/);
+});

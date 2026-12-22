@@ -7,7 +7,7 @@ const origin=process.env.TEST_FRONTEND||'http://127.0.0.1:4173';
 const address={id:'a1',label:'Home',name:'Test Customer',house:'12',street:'Example Road',postal:'226001',city:'Lucknow',region:'Uttar Pradesh',phone:'+919876543210'};
 const amounts={total:129900,subtotal:129900,discount:0,tax:0,shipping:0,cod:true};
 const options=paymentChoices(amounts,{stripe:true,razorpay:true});
-const order={_id:'abcdef012345678901234567',method:'razorpay',paymentChoice:'gpay',paymentDetails:{type:'upi'},razorpayPayment:'pay_mock123',payment:'paid',paidAt:'2026-12-16T05:00:00Z',fulfillment:'delivered',returns:'received',refund:'succeeded',refundId:'rfnd_mock123',timeline:[],amounts,address,lines:[]};
+const order={_id:'abcdef012345678901234567',method:'razorpay',paymentChoice:'razorpay',paymentDetails:{type:'upi'},razorpayPayment:'pay_mock123',payment:'paid',paidAt:'2026-12-16T05:00:00Z',fulfillment:'delivered',returns:'received',refund:'succeeded',refundId:'rfnd_mock123',timeline:[],amounts,address,lines:[]};
 const user={id:'test',role:'admin',name:'Test',email:'test@example.com',cart:[{product:'p1',variant:'v1',quantity:1}],addresses:[address],wishlist:[]};
 try{for(const width of [1440,390]){
  const page=await browser.newPage({viewport:{width,height:900}});let placed;
@@ -20,11 +20,12 @@ try{for(const width of [1440,390]){
  await page.goto(origin+'/checkout');await page.getByLabel('Saved address').selectOption('a1');
  await page.getByRole('button',{name:'Review final total'}).click();
  for(const opt of options)assert(await page.locator('input[value="'+opt.id+'"]').isEnabled());
- await page.locator('input[value="gpay"]').check();
+ await page.locator('input[value="razorpay"]').check();
+ assert.equal(await page.locator('input[value="gpay"]').count(),0);
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
- await page.getByRole('button',{name:'Continue to Google Pay'}).click();
+ await page.getByRole('button',{name:/Pay Now/}).click();
  await page.getByRole('heading',{name:'Payment details'}).waitFor();
- assert.equal(placed.paymentChoice,'gpay');assert.equal(placed.method,'razorpay');
+ assert.equal(placed.paymentChoice,'razorpay');assert.equal(placed.method,'razorpay');
  await page.getByText('pay_mock123',{exact:true}).waitFor();
  await page.getByRole('heading',{name:'Return & refund'}).waitFor();
  await page.goto(origin+'/faq');await page.getByText('Can I return?',{exact:true}).waitFor();

@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {paymentChoices,paymentLabel,uniqueFaqs} from '../shared/commerce.js';
-import {razorpayDetails,stripeDetails,razorpayPrefill} from '../server/payment-details.js';
+import {razorpayDetails,stripeDetails,razorpayPrefill,razorpayCheckoutOptions,verifiedRazorpayAmounts} from '../server/payment-details.js';
 test('all checkout options visible and availability independent',()=>{
  const rows=paymentChoices({total:10000,cod:true},{stripe:true,razorpay:true});
- assert.deepEqual(rows.map(r=>r.id),['card','upi','gpay','paytm','cod']);
+ assert.deepEqual(rows.map(r=>r.id),['razorpay','cod']);
  assert(rows.every(r=>r.enabled));
  const onlyRazorpay=paymentChoices({total:10000,cod:false},{razorpay:true});
  assert.equal(onlyRazorpay[0].gateway,'razorpay');assert.equal(onlyRazorpay[0].enabled,true);
- assert.equal(onlyRazorpay[4].enabled,false);
+ assert.equal(onlyRazorpay[1].enabled,false);
  const onlyCOD=paymentChoices({total:10000,cod:true},{});
  assert.deepEqual(onlyCOD.filter(r=>r.enabled).map(r=>r.id),['cod']);
  assert.equal(paymentChoices({total:0,cod:true},{stripe:true,razorpay:true}).filter(r=>r.enabled).length,1);
@@ -30,4 +30,24 @@ test('Stripe records verified card wallet details and excludes private data',()=
 test('FAQ questions deduplicate punctuation, capitalization and spacing',()=>{
  const rows=uniqueFaqs([{question:'How to return?',answer:'First'},{question:'  HOW  TO RETURN ',answer:'Second'},{question:'Shipping?',answer:'Third'}]);
  assert.deepEqual(rows.map(r=>r.answer),['First','Third']);
+});
+
+test('New hosted checkout has no method restriction and supports dashboard or explicit offers',()=>{
+ assert.equal(razorpayCheckoutOptions(),undefined);
+ assert.deepEqual(razorpayCheckoutOptions('offer_abc, offer_def offer_abc'),{order:{offers:['offer_abc','offer_def']}});
+ assert.throws(()=>razorpayCheckoutOptions('invalid'));
+ assert.deepEqual(paymentChoices({total:100,cod:true},{stripe:true}).filter(x=>x.enabled).map(x=>x.id),['cod']);
+});
+test('Full and discounted captured Razorpay payments reconcile the actual refundable amount',()=>{
+ const order={amounts:{total:10000,discount:1000}};
+ const link={status:'paid',accept_partial:false,amount_paid:9000,order_id:'order_123'};
+ const payment={status:'captured',currency:'INR',amount:9000,order_id:'order_123'};
+ const discounted=verifiedRazorpayAmounts(order,link,payment);
+ assert.deepEqual(discounted,{total:9000,discount:2000,razorpayOfferDiscount:1000});
+ assert.deepEqual(verifiedRazorpayAmounts({amounts:discounted},link,payment),discounted);
+ assert.equal(verifiedRazorpayAmounts(order,{...link,status:'created'},payment),null);
+ assert.equal(verifiedRazorpayAmounts(order,{...link,accept_partial:true},payment),null);
+ assert.equal(verifiedRazorpayAmounts(order,link,{...payment,order_id:'order_other'}),null);
+ assert.equal(verifiedRazorpayAmounts(order,link,{...payment,currency:'USD'}),null);
+ assert.equal(verifiedRazorpayAmounts(order,{...link,amount_paid:10000},{...payment,amount:10000}).total,10000);
 });

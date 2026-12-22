@@ -32,7 +32,9 @@ function itemsOf(raw) {
 
 export function priceBreakdown(lines,settings,postal,couponCode) {
   const subtotal=lines.reduce((sum,line)=>sum+line.price*line.quantity,0);
-  const zone=(settings.zones||[]).find(row=>postal.startsWith(row.prefix.toUpperCase()));
+  const pin=String(postal).trim().toUpperCase();
+  if(!/^[1-9]\d{5}$/.test(pin))fail(400,'Delivery is unavailable for this postcode. Enter a valid Indian PIN code.');
+  const zone=[...(settings.zones||[])].sort((a,b)=>String(b.prefix||'').length-String(a.prefix||'').length).find(row=>pin.startsWith(String(row.prefix||'').toUpperCase()));
   if(!zone) fail(400,'Delivery is unavailable for this postcode.');
   const code=(couponCode||'').trim().toUpperCase();
   const coupon=code&&(settings.coupons||[]).find(row=>row.code===code&&row.active&&(!row.expiresAt||+new Date(row.expiresAt)>Date.now()));
@@ -58,7 +60,7 @@ async function quote(input,session) {
   const amounts=priceBreakdown(lines,settings,ship.postal,optional(input.coupon,'Coupon',40));
   const codVerification=codVerificationMode();
   const fingerprint=hash(JSON.stringify({ship,lines,amounts}));
-  const options=paymentChoices(amounts,{stripe:Boolean(stripe),razorpay:razorpayEnabled,codVerification});
+  const options=paymentChoices(amounts,{razorpay:razorpayEnabled,codVerification});
   const cod=options.find(x=>x.id==='cod');if(cod.enabled&&!codVerificationAvailable(codVerification)){cod.enabled=false;cod.reason='COD verification provider is not configured. Contact support.';}
   return {address:ship,lines,amounts,fingerprint,codVerification,paymentOptions:options};
 }
@@ -229,11 +231,10 @@ export function orderRoutes(app) {
   });
   app.post('/api/orders',signed,async(req,res)=>{
     const input=req.body||{},requestId=text(input.requestId,'Checkout ID',80,16);
-    if(!['stripe','razorpay','cod'].includes(input.method))fail(400,'Choose a payment method.');
-    const choice=input.paymentChoice??(input.method==='stripe'?'card':input.method==='cod'?'cod':'upi');
-    if(!['card','upi','gpay','paytm','cod'].includes(choice))fail(400,'Choose a payment option.');
-    if(input.method==='razorpay'&&!razorpayEnabled)fail(503,'UPI is not configured.');
-    if(input.method==='stripe'&&!stripe)fail(503,'Stripe is not configured.');
+    if(!['razorpay','cod'].includes(input.method))fail(400,'Choose a payment method.');
+    const choice=input.paymentChoice??input.method;
+    if(choice!==input.method)fail(400,'Choose a payment option.');
+    if(input.method==='razorpay'&&!razorpayEnabled)fail(503,'Razorpay is not configured.');
     const key={user:req.user._id,requestId};
     let order=await Order.findOne(key);
     const sameOrder = saved => {
@@ -276,7 +277,7 @@ export function orderRoutes(app) {
       }catch(err){if(err.code!==11000)throw err;order=await Order.findOne(key);if(!order)throw err;}
     }
     sameOrder(order);
-    res.status(201).json(order.method==='stripe'?await openSession(order):order.method==='razorpay'?await openRazorpay(order,releaseStock):{order});
+    res.status(201).json(order.method==='razorpay'?await openRazorpay(order,releaseStock):{order});
   });
   app.get('/api/orders',signed,async(req,res)=>{const filter=orderSearch(req.query.q);if(!filter)fail(400,'Enter the full order ID or eight-character order reference.');res.json(await withOrderImages(await Order.find({user:req.user._id,...filter}).sort({createdAt:-1}).limit(100)));});
   app.get('/api/orders/:id',signed,async(req,res)=>res.json(await withOrderImages(await owned(req))));

@@ -5,49 +5,41 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
-import Stripe from 'stripe';
+import {createHmac} from 'node:crypto';
 
 const testUri=process.env.MONGO_TEST_URI;
-test('replica-set store: editor, COD, Stripe webhook, inventory, roles, invoice, refund and scheduling',{skip:!testUri,timeout:110000},async()=>{
+test('replica-set store: editor, COD, Razorpay webhook, inventory, roles, invoice, refund and scheduling',{skip:!testUri,timeout:110000},async()=>{
   const dbName='harbor_test_'+Date.now();
   const mongoUrl=new URL(testUri);
   mongoUrl.pathname='/'+dbName;
   const mongo=await mongoose.createConnection(mongoUrl.href).asPromise();
-  const testKey='sk_test_local_mock';
+  const testKey='rzp_test_local_mock';
   const webhookKey='whsec_local_mock';
-  const stripe=new Stripe(testKey);
-  const sessions=new Map(),keys=new Map(),refunds=new Map();
+  const sessions=new Map(),payments=new Map(),refunds=new Map();
   let n=0;
   const provider=createServer(async(req,res)=>{
-    const data=new URLSearchParams(Buffer.concat(await Array.fromAsync(req)).toString());
-    const path=req.url.split('?')[0];
+    const raw=Buffer.concat(await Array.fromAsync(req)).toString();
+    const requestUrl=new URL(req.url,'http://localhost');
+    const path=requestUrl.pathname;
     const parts=path.split('/');
     if(path==='/geocoding'){
       res.setHeader('Content-Type','application/json');res.end(JSON.stringify({address:{house_number:'16',road:'Marine Road',city:'Mumbai',state:'Maharashtra',postcode:'400001'}}));return;
     }
     let result;
-    const key=req.headers['idempotency-key'];
-    if(parts[2]==='checkout'){
-      if(!parts[4]){
-        assert.equal(data.get('allowed_payment_method_types[0]'),'card');
-        result=keys.get(key);
-        if(!result){
-          const id='cs_test_'+ ++n;
-          result={id,status:'open',payment_status:'unpaid',amount_total:Number(data.get('line_items[0][price_data][unit_amount]')),
-            currency:'inr',metadata:{orderId:data.get('metadata[orderId]')},url:'https://checkout.stripe.com/test/session/'+id};
-          sessions.set(id,result);keys.set(key,result);
-        }
-      }else{result=sessions.get(parts[4]);if(parts[5]==='expire'&&result)result.status='expired';}
-    }else if(parts[2]==='refunds'){
-      if(parts[3])result=refunds.get(parts[3]);
-      else if(req.method==='POST'){
-        result=keys.get(key);
-        if(!result){
-          result={id:'re_test_'+ ++n,status:'pending',amount:Number(data.get('amount')),payment_intent:data.get('payment_intent'),
-            metadata:{orderId:data.get('metadata[orderId]'),attempt:data.get('metadata[attempt]')}};
-          refunds.set(result.id,result);keys.set(key,result);
-        }
-      }
+    const data=raw?JSON.parse(raw):{};
+    if(parts[2]==='payment_links'){
+      if(!parts[3]&&req.method==='GET'){
+        result={payment_links:[...sessions.values()].filter(link=>link.reference_id===requestUrl.searchParams.get('reference_id'))};
+      }else if(!parts[3]&&req.method==='POST'){
+        result=[...sessions.values()].find(link=>link.reference_id===data.reference_id);
+        if(!result){const id='plink_mock'+ ++n;assert(!data.options?.checkout?.prefill);
+          result={...data,id,status:'created',amount_paid:0,short_url:'https://rzp.io/i/'+id,payments:[]};sessions.set(id,result);}
+      }else{result=sessions.get(parts[3]);if(parts[4]==='cancel'&&result)result.status='cancelled';}
+    }else if(parts[2]==='payments'){
+      if(parts[4]==='refund'&&req.method==='POST'){
+        result={id:'rfnd_mock'+ ++n,payment_id:parts[3],currency:'INR',status:'pending',amount:data.amount,receipt:data.receipt};refunds.set(result.id,result);
+      }else if(parts[4]==='refunds'&&parts[5])result=refunds.get(parts[5]);
+      else result=payments.get(parts[3]);
     }
     res.writeHead(result?200:404,{'content-type':'application/json'});
     res.end(JSON.stringify(result||{error:{message:'Mock record missing'}}));
@@ -57,7 +49,7 @@ test('replica-set store: editor, COD, Stripe webhook, inventory, roles, invoice,
   const env={...process.env,NODE_ENV:'test',PORT:String(serverPort),APP_ORIGIN:origin,MONGO_URI:mongoUrl.href,
     OTP_SECRET:'integration-test-secret-with-enough-length',DEMO_NOTIFICATIONS:'true',
     ADMIN_EMAIL:'admin@example.test',ADMIN_PASSWORD:'local administrator password',
-    STRIPE_SECRET_KEY:testKey,STRIPE_WEBHOOK_SECRET:webhookKey,STRIPE_TEST_HOST:'127.0.0.1',STRIPE_TEST_PORT:String(provider.address().port),
+    RAZORPAY_KEY_ID:testKey,RAZORPAY_KEY_SECRET:'mock_secret',RAZORPAY_WEBHOOK_SECRET:webhookKey,RAZORPAY_TEST_BASE:'http://127.0.0.1:'+provider.address().port+'/v1',RAZORPAY_OFFER_IDS:'',COD_VERIFICATION_MODE:'sms',
     REVERSE_GEOCODE_URL:`http://127.0.0.1:${provider.address().port}/geocoding`,SMTP_HOST:'',TWILIO_ACCOUNT_SID:''};
   const seed=spawn(process.execPath,['server/seed.js'],{env,stdio:'inherit'});
   let app;
@@ -76,9 +68,9 @@ test('replica-set store: editor, COD, Stripe webhook, inventory, roles, invoice,
       return {data,cookie:response.headers.get('set-cookie')?.split(';')[0]};
     }
     async function hook(type,object,valid=true){
-      const payload=JSON.stringify({type,data:{object}});
-      const signed=stripe.webhooks.generateTestHeaderString({payload,secret:valid?webhookKey:'wrong'});
-      return fetch(origin+'/api/webhooks/stripe',{method:'POST',headers:{'Content-Type':'application/json','Stripe-Signature':signed},body:payload});
+      const payload=JSON.stringify({event:type,payload:{payment_link:{entity:object}}});
+      const signed=createHmac('sha256',valid?webhookKey:'wrong').update(payload).digest('hex');
+      return fetch(origin+'/api/webhooks/razorpay',{method:'POST',headers:{'Content-Type':'application/json','X-Razorpay-Signature':signed},body:payload});
     }
     const admin=(await ask('/api/auth/login','POST',{email:env.ADMIN_EMAIL,password:env.ADMIN_PASSWORD})).cookie;
     const password='a reliable customer password';
@@ -112,17 +104,20 @@ test('replica-set store: editor, COD, Stripe webhook, inventory, roles, invoice,
     assert.equal((await ask('/api/me','GET',undefined,buyer)).data.addresses.length,1);
     const withPin={...input,address:{...shipping,point:{lat:19.076,lng:72.8777}}};
     const second=(await ask('/api/checkout/quote','POST',withPin,buyer)).data;
-    const stripeInput={...withPin,method:'stripe',fingerprint:second.fingerprint,requestId:randomUUID()};
+    await ask('/api/orders','POST',{...withPin,method:'stripe',fingerprint:second.fingerprint,requestId:randomUUID()},buyer,400);
+    assert.deepEqual(second.paymentOptions.map(x=>x.id),['razorpay','cod']);
+    const stripeInput={...withPin,method:'razorpay',fingerprint:second.fingerprint,requestId:randomUUID()};
     const [card,duplicate]=await Promise.all([ask('/api/orders','POST',stripeInput,buyer,201),ask('/api/orders','POST',stripeInput,buyer,201)]);
     assert.equal(card.data.order._id,duplicate.data.order._id);
     assert.equal(card.data.order.address.point.lat,19.076);assert.equal(sessions.size,1);
     const checkout=[...sessions.values()][0];
-    Object.assign(checkout,{status:'complete',payment_status:'paid',payment_intent:'pi_local'});
-    assert.equal((await hook('checkout.session.completed',checkout,false)).status,400);
+    Object.assign(checkout,{status:'paid',amount_paid:checkout.amount-100,order_id:'order_mock1',payments:[{payment_id:'pay_mock1'}]});
+    payments.set('pay_mock1',{id:'pay_mock1',status:'captured',amount:checkout.amount_paid,currency:'INR',order_id:checkout.order_id,method:'upi'});
+    assert.equal((await hook('payment_link.paid',checkout,false)).status,400);
     const orderId=card.data.order._id;
-    // The authenticated refresh confirms from Stripe API even before any webhook arrives.
+    // The authenticated refresh confirms from Razorpay API even before any webhook arrives.
     assert.equal((await ask('/api/orders/'+orderId+'/refresh','POST',{},buyer)).data.payment,'paid');
-    for(let i=0;i<2;i++)assert.equal((await hook('checkout.session.completed',checkout)).status,200);
+    for(let i=0;i<2;i++)assert.equal((await hook('payment_link.paid',checkout)).status,200);
     assert.equal((await ask('/api/orders/'+orderId,'GET',undefined,buyer)).data.payment,'paid');
     assert.equal((await ask('/api/orders/'+orderId+'/receipt','GET',undefined,buyer)).data.subarray(0,4).toString(),'%PDF');
     for(const action of ['processing','shipped','delivered']){
@@ -130,15 +125,15 @@ test('replica-set store: editor, COD, Stripe webhook, inventory, roles, invoice,
     }
     await ask('/api/orders/'+orderId+'/request','POST',{kind:'return',reason:'Test return'},buyer);
     for(const action of ['approve_return','receive_return','refund'])await ask('/api/admin/orders/'+orderId,'PATCH',{action,restock:true},admin);
-    const refund=[...refunds.values()][0];refund.status='succeeded';
-    for(let i=0;i<2;i++)assert.equal((await hook('refund.updated',refund)).status,200);
+    const refund=[...refunds.values()][0];assert.equal(refund.amount,checkout.amount_paid);refund.status='processed';
+    await ask('/api/orders/'+orderId+'/refresh','POST',{},buyer);
     assert.equal((await ask('/api/orders/'+orderId,'GET',undefined,buyer)).data.payment,'refunded');
     assert.equal((await ask('/api/products/test-lantern')).data.variants[0].stock,2);
     const expireInput={...input,coupon:''};
     const expiringQuote=(await ask('/api/checkout/quote','POST',expireInput,buyer)).data;
-    const expiring=(await ask('/api/orders','POST',{...expireInput,method:'stripe',fingerprint:expiringQuote.fingerprint,requestId:randomUUID()},buyer,201)).data.order;
-    const expiredSession=sessions.get(expiring.stripeSession);expiredSession.status='expired';
-    for(let attempt=0;attempt<2;attempt++)assert.equal((await hook('checkout.session.expired',expiredSession)).status,200);
+    const expiring=(await ask('/api/orders','POST',{...expireInput,method:'razorpay',fingerprint:expiringQuote.fingerprint,requestId:randomUUID()},buyer,201)).data.order;
+    const expiredSession=sessions.get(expiring.razorpayLink);expiredSession.status='expired';
+    for(let attempt=0;attempt<2;attempt++)assert.equal((await hook('payment_link.expired',expiredSession)).status,200);
     assert.equal((await ask('/api/orders/'+expiring._id,'GET',undefined,buyer)).data.payment,'expired');
     assert.equal((await ask('/api/products/test-lantern')).data.variants[0].stock,2);
     await ask('/api/orders/'+cod._id+'/request','POST',{kind:'cancel',reason:'Cancellation test'},buyer);

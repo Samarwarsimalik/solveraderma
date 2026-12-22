@@ -365,9 +365,13 @@ function SettingsForm({initial,section}){
     {section==='delivery'&&<section className="panel"><h2>Shipping & returns</h2>
       <Field label="Return window in days" type="number" min="1" max="365" value={form.returnDays} onChange={e=>field('returnDays',Number(e.target.value))}/>
       <label className="check"><input type="checkbox" checked={form.cod} onChange={e=>field('cod',e.target.checked)}/> Enable cash on delivery</label>
-      <p className="muted">The longest matching postcode prefix wins. Use a blank prefix for a default zone. Enable COD above and in the matching delivery zone.</p>
+      <p className="muted">Specific PIN code prefixes take priority. The All Over India zone covers other valid Indian PIN codes. Set the shipping fee, COD and delivery days before saving.</p>
+      <div className="actions india-zone-tools"><button type="button" className="outline" disabled={(form.zones||[]).length>=60&&!(form.zones||[]).some(z=>!String(z.prefix||'').trim())} onClick={()=>{
+        const zones=form.zones||[],index=zones.findIndex(z=>!String(z.prefix||'').trim());
+        field('zones',index<0?[...zones,{name:'All Over India',prefix:'',fee:null,freeAbove:null,cod:false,deliveryMinDays:3,deliveryMaxDays:7}]:zones.map((z,i)=>i===index?{...z,name:'All Over India',prefix:''}:z));
+      }}>Add All Over India zone</button>{(form.zones||[]).some(z=>!String(z.prefix||'').trim()&&z.name==='All Over India')&&<span className="muted">All Over India zone added. Save delivery settings to enable it.</span>}</div>
       <Rows items={form.zones||[]} onChange={value=>field('zones',value)} label="zone" empty={{name:'',prefix:'',fee:0,freeAbove:null,cod:false,deliveryMinDays:3,deliveryMaxDays:5}}
-        fields={ [['name','Zone name'],['prefix','Postcode prefix'],['fee','Delivery fee (₹)','money'],['freeAbove','Free shipping above (₹)','money'],['deliveryMinDays','Earliest delivery (calendar days)','number'],['deliveryMaxDays','Latest delivery (calendar days)','number'],['cod','Allow COD','checkbox']] }/>
+        fields={ [['name','Zone name'],['prefix','PIN code prefix (blank = All India)'],['fee','Delivery fee (₹)','money'],['freeAbove','Free shipping above (₹)','money'],['deliveryMinDays','Earliest delivery (calendar days)','number'],['deliveryMaxDays','Latest delivery (calendar days)','number'],['cod','Allow COD','checkbox']] }/>
     </section>}
     {section==='coupons'&&<section className="panel"><h2>Discount codes</h2><p className="muted">Fixed discounts use paise in the amount field. Percentage discounts use whole percentages.</p>
       <Rows items={form.coupons||[]} onChange={value=>field('coupons',value)} label="coupon" empty={{code:'',type:'fixed',amount:0,minimum:0,active:false}}

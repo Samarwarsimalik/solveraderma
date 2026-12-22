@@ -5,6 +5,7 @@ import {createRoot} from 'react-dom/client';
 import {BrowserRouter,Link,NavLink,Route,Routes,useLocation,useNavigate} from 'react-router-dom';
 import {Leaf,Heart,ShoppingBag,UserRound,Search,Headphones,Camera,Users,Play,Mail,MessageCircle,Menu,X,ChevronDown,Phone,MapPin,Send} from 'lucide-react';
 import {Store,useStore} from './state';
+import {CartDrawer} from './cart-drawer';
 import {Detail,Home,Shop,TaxonomyPage} from './shop';
 import {AccountLayout,Addresses,Auth,Cart,Checkout,OrderDetail,OrderHistory,PrintInvoice,Profile,Wishlist,Notifications} from './customer';
 import {Empty,Message,Heading,Rich,Field} from './ui';
@@ -44,12 +45,12 @@ function Support({kind}){
   </section>;
 }
 function Layout(){
-  const {user,cart,error,config}=useStore(),location=useLocation(),navigate=useNavigate();
+  const {user,cart,error,config,openCart,closeCart}=useStore(),location=useLocation(),navigate=useNavigate();
   const seo=routeSEO(location.pathname,location.search);
   usePageSEO(seo.title,undefined,!seo.detail);
   const [query,setQuery]=useState(''),[mobile,setMobile]=useState(false);
   const social={...(config.social||{}),whatsapp:config.social?.whatsapp||''},admin=location.pathname.startsWith('/admin');
-  useEffect(()=>{window.scrollTo(0,0);setMobile(false);},[location.pathname,location.search]);
+  useEffect(()=>{window.scrollTo(0,0);setMobile(false);closeCart();},[location.pathname,location.search]);
   const search=e=>{e.preventDefault();navigate('/shop?q='+encodeURIComponent(query));};
   return <>
     {!admin&&<header className="site-header"><div className="top-strip"><span>Advance Skincare Solution</span><Link to="/account/orders">Track order</Link><Link to="/help">Contact</Link></div>
@@ -59,7 +60,7 @@ function Layout(){
       <nav aria-label="Account navigation" className="quick-links">
         <NavLink to="/help"><Headphones size={21}/><span>Help</span></NavLink><NavLink to="/wishlist"><Heart size={21}/><span>Saved</span></NavLink>
         <NavLink to={user?'/account':'/login'}><UserRound size={21}/><span>{user?'Profile':'Sign in'}</span></NavLink>
-        <NavLink className="bag" to="/cart"><ShoppingBag size={21}/><span>{cart.reduce((sum,row)=>sum+row.quantity,0)}</span></NavLink>
+        <button type="button" className="bag header-bag" onClick={openCart} aria-label={'Open shopping bag, '+cart.reduce((sum,row)=>sum+row.quantity,0)+' items'} aria-haspopup="dialog"><ShoppingBag size={21}/><span>{cart.reduce((sum,row)=>sum+row.quantity,0)}</span></button>
         {user&&user.role!=='customer'&&<NavLink to="/admin">Admin</NavLink>}
       </nav><button className="menu-toggle outline" aria-label="Toggle navigation" onClick={()=>setMobile(!mobile)}>{mobile?<X/>:<Menu/>}</button>
     </div><nav className={'wrap category-nav '+(mobile?'open':'')} aria-label="Main navigation"><NavLink to="/">Home</NavLink><NavLink to="/shop">Shop all</NavLink>
@@ -82,6 +83,7 @@ function Layout(){
         <Route path="*" element={<Empty>Page not found. <Link to="/">Return home</Link></Empty>}/>
       </Routes></Suspense>
     </main>
+    {!admin&&<CartDrawer/>}
     {!admin&&<footer className="site-footer"><div className="wrap footer-grid"><div><Link className="brand" to="/"><img className="brand-logo" src="/favicon.png" alt=""/><span className="brand-text">Solvera<span className="brand-accent">Derma</span><small>Advance Skincare Solution</small></span></Link><p>Discover skincare products and build your everyday routine.</p><div className="social-links">{[['instagram',InstagramIcon],['youtube',YoutubeIcon],['facebook',Users]].map(([key,Icon])=>social[key]&&<a key={key} href={social[key]} target="_blank" rel="noreferrer" aria-label={key}><Icon size={23}/></a>)}{social.email&&<a href={'mailto:'+social.email} aria-label="Email"><Mail size={21}/></a>}{social.whatsapp&&<a href={'https://wa.me/'+social.whatsapp.replace(/\D/g,'')} target="_blank" rel="noreferrer" aria-label="WhatsApp"><WhatsAppIcon size={23}/></a>}</div></div>
       <div><h3>Explore</h3><Link to="/shop">Shop all</Link><Link to="/categories">Categories</Link><Link to="/collections">Collections</Link><Link to="/journal">Journal</Link><Link to="/about">About Us</Link></div>
       <div><h3>Customer care</h3><Link to="/help">Contact</Link><Link to="/faq">FAQs</Link><Link to="/account/orders">Track an order</Link><Link to="/shipping">Shipping</Link><Link to="/returns">Returns</Link></div>
