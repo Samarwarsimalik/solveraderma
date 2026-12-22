@@ -1,3 +1,4 @@
+import {BrandLogo} from './brand';
 import React,{useEffect,useRef,useState} from 'react';
 import {paymentChoices,paymentLabel,gatewayLabel,paymentReference} from '../shared/commerce.js';
 import {Link,NavLink,useLocation,useNavigate,useParams} from 'react-router-dom';
@@ -323,7 +324,7 @@ export function PrintInvoice({admin=false}){
     if(!order.paidAt&&!['confirmed','processing','shipped','delivered'].includes(order.fulfillment))return <Empty>Invoice available after order confirmation.</Empty>;
     const a=order.address||{};
     return <div className="invoice-view"><div className="actions invoice-controls"><Link className="button outline" to={(admin?'/admin/orders/':'/account/orders/')+id}>Back to order</Link><button onClick={()=>window.print()}>Print / save PDF</button></div>
-      <article className="invoice-paper"><header className="invoice-brand"><div><h1>SolveraDerma</h1><p>Advance Skincare Solution</p></div><strong>ORDER INVOICE</strong></header>
+      <article className="invoice-paper"><header className="invoice-brand"><div><BrandLogo/><p>Advance Skincare Solution</p></div><strong>ORDER INVOICE</strong></header>
       <div className="invoice-info"><div><h3>Order details</h3><p className="order-id">#{order._id}</p><p>{dateTime(order.createdAt)} IST</p><p>{paymentLabel(order)} · {nice(order.payment)}</p>{order.paidAt&&<p>Paid: {dateTime(order.paidAt)} IST</p>}{paymentReference(order)&&<p className="order-id">Ref: {paymentReference(order)}</p>}</div><div><h3>Delivery address</h3><strong>{a.name}</strong><p>{[a.house,a.street,a.landmark,a.city,a.region,a.postal].filter(Boolean).join(', ')}</p><p>{a.phone}</p><p>{order.email}</p><p>Expected: {expectedDelivery(order)}</p></div></div>
       <div className="invoice-table-head"><span>Product / size / quantity</span><span>Amount</span></div>
       {order.lines.map((line,i)=><div className="order-product invoice-product" key={i}><img src={line.image?.src||'/images/collection.jpg'} alt={line.image?.alt||line.title}/><div><strong>{line.title}</strong><small>Size / variant: {line.option||'Standard'}</small><small>SKU: {line.sku||'—'} · Qty: {line.quantity}</small><small>{money(line.price)} each</small></div><strong>{money(line.price*line.quantity)}</strong></div>)}

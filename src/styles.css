@@ -323,3 +323,25 @@ td,th{border-bottom:1px solid var(--line);padding:.63rem;text-align:left}
 .refund-upi-fields h3{font-size:1rem;margin-bottom:6px}
 .refund-upi-fields p{font-size:.83rem}
 .cancellation-form .actions{margin-top:16px}
+
+/* Official Solvera Derma wordmark. Crop the original image's white margins without distorting the letters. */
+.wordmark-frame{display:block;position:relative;overflow:hidden;width:100%;aspect-ratio:3.25;flex:none}
+.wordmark-frame .wordmark-image{position:absolute;left:50%;top:50%;width:151%;height:auto;max-width:none;min-height:0;max-height:none;aspect-ratio:1;object-fit:contain;transform:translate(-50%,-50%);border-radius:0;box-shadow:none;display:block}
+.brand.brand-wordmark{width:192px;max-width:100%;flex:0 0 auto;gap:0;line-height:1;letter-spacing:normal}
+.main-header .wordmark-frame,.admin-topbar .wordmark-frame{mix-blend-mode:multiply}
+.site-footer .brand-wordmark{width:192px;padding:8px 11px;background:#fff;border-radius:4px}
+.admin-topbar .brand-wordmark{width:172px}
+.about-visual.brand-visual .wordmark-frame{width:min(80%,340px);mix-blend-mode:multiply}
+.about-visual.brand-visual .wordmark-frame .wordmark-image{width:151%;height:auto;max-width:none;min-height:0;max-height:none;border-radius:0;box-shadow:none}
+.invoice-brand .wordmark-frame{width:172px;mix-blend-mode:multiply}
+@media(max-width:700px){
+  .main-header .brand-wordmark{width:132px}
+  .admin-topbar .brand-wordmark{width:139px}
+  .main-header{column-gap:8px}
+  .invoice-brand .wordmark-frame{width:min(132px,100%)}
+}
+@media(max-width:380px){
+  .main-header .brand-wordmark{width:113px}
+  .main-header .quick-links{gap:6px}
+  .main-header .quick-links .header-bag{padding:7px;gap:4px}
+}

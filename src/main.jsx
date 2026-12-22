@@ -3,7 +3,7 @@ import {developerName,whatsappUrl} from '../shared/branding.js';
 import React,{lazy,Suspense,useEffect,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {BrowserRouter,Link,NavLink,Route,Routes,useLocation,useNavigate} from 'react-router-dom';
-import {Leaf,Heart,ShoppingBag,UserRound,Search,Headphones,Camera,Users,Play,Mail,MessageCircle,Menu,X,ChevronDown,Phone,MapPin,Send} from 'lucide-react';
+import {Heart,ShoppingBag,UserRound,Search,Headphones,Camera,Users,Play,Mail,MessageCircle,Menu,X,ChevronDown,Phone,MapPin,Send} from 'lucide-react';
 import {Store,useStore} from './state';
 import {CartDrawer} from './cart-drawer';
 import {Detail,Home,Shop,TaxonomyPage} from './shop';
@@ -12,6 +12,7 @@ import {Empty,Message,Heading,Rich,Field} from './ui';
 import {request} from './api';
 import {routeSEO,usePageSEO} from './seo.jsx';
 import {AboutPage} from './reviews';
+import {BrandLogo} from './brand';
 import './styles.css';
 
 function WhatsAppIcon({size=24}){
@@ -55,7 +56,7 @@ function Layout(){
   return <>
     {!admin&&<header className="site-header"><div className="top-strip"><span>Advance Skincare Solution</span><Link to="/account/orders">Track order</Link><Link to="/help">Contact</Link></div>
     <div className="wrap header-row main-header">
-      <Link className="brand" to="/"><Leaf size={26} aria-hidden="true"/><span className="brand-text">Solvera<span className="brand-accent">Derma</span><small>Advance Skincare Solution</small></span></Link>
+      <Link className="brand brand-wordmark" to="/" aria-label="Solvera Derma home"><BrandLogo decorative/></Link>
       <form className="header-search" onSubmit={search}><Search size={20}/><input aria-label="Search products" placeholder="Search products, collections and more" value={query} onChange={e=>setQuery(e.target.value)}/><button type="submit" aria-label="Search"><Search size={18}/></button></form>
       <nav aria-label="Account navigation" className="quick-links">
         <NavLink to="/help"><Headphones size={21}/><span>Help</span></NavLink><NavLink to="/wishlist"><Heart size={21}/><span>Saved</span></NavLink>
@@ -68,7 +69,7 @@ function Layout(){
       <div className="nav-dropdown"><Link to="/collections">Collections <ChevronDown size={15}/></Link><div className="nav-menu">{(config.collections||[]).map(name=><Link key={name} to={'/shop?collection='+encodeURIComponent(name)}>{name}</Link>)}</div></div>
       <NavLink to="/journal">Journal</NavLink><NavLink to="/help">Contact</NavLink>
     </nav></header>}
-    {admin&&<header className="admin-topbar"><div className="wrap admin-topbar-inner"><Link className="brand" to="/admin"><Leaf size={26}/><span className="brand-text">Solvera<span className="brand-accent">Derma</span><small>Advance Skincare Solution</small></span></Link><span className="admin-topbar-label">Admin workspace</span><div className="actions"><Link className="button outline" to="/">View store</Link><Link className="admin-profile-link" to="/account"><UserRound size={20}/><span>Account</span></Link></div></div></header>}
+    {admin&&<header className="admin-topbar"><div className="wrap admin-topbar-inner"><Link className="brand brand-wordmark" to="/admin" aria-label="Solvera Derma admin"><BrandLogo decorative/></Link><span className="admin-topbar-label">Admin workspace</span><div className="actions"><Link className="button outline" to="/">View store</Link><Link className="admin-profile-link" to="/account"><UserRound size={20}/><span>Account</span></Link></div></div></header>}
     <main className={'wrap '+(admin?'workspace-wrap':'')}>
       <Message error={error}/>
       <Suspense fallback={<p role="status">Loading workspace…</p>}><Routes>
@@ -84,7 +85,7 @@ function Layout(){
       </Routes></Suspense>
     </main>
     {!admin&&<CartDrawer/>}
-    {!admin&&<footer className="site-footer"><div className="wrap footer-grid"><div><Link className="brand" to="/"><img className="brand-logo" src="/favicon.png" alt=""/><span className="brand-text">Solvera<span className="brand-accent">Derma</span><small>Advance Skincare Solution</small></span></Link><p>Discover skincare products and build your everyday routine.</p><div className="social-links">{[['instagram',InstagramIcon],['youtube',YoutubeIcon],['facebook',Users]].map(([key,Icon])=>social[key]&&<a key={key} href={social[key]} target="_blank" rel="noreferrer" aria-label={key}><Icon size={23}/></a>)}{social.email&&<a href={'mailto:'+social.email} aria-label="Email"><Mail size={21}/></a>}{social.whatsapp&&<a href={'https://wa.me/'+social.whatsapp.replace(/\D/g,'')} target="_blank" rel="noreferrer" aria-label="WhatsApp"><WhatsAppIcon size={23}/></a>}</div></div>
+    {!admin&&<footer className="site-footer"><div className="wrap footer-grid"><div><Link className="brand brand-wordmark" to="/" aria-label="Solvera Derma home"><BrandLogo decorative/></Link><p>Discover skincare products and build your everyday routine.</p><div className="social-links">{[['instagram',InstagramIcon],['youtube',YoutubeIcon],['facebook',Users]].map(([key,Icon])=>social[key]&&<a key={key} href={social[key]} target="_blank" rel="noreferrer" aria-label={key}><Icon size={23}/></a>)}{social.email&&<a href={'mailto:'+social.email} aria-label="Email"><Mail size={21}/></a>}{social.whatsapp&&<a href={'https://wa.me/'+social.whatsapp.replace(/\D/g,'')} target="_blank" rel="noreferrer" aria-label="WhatsApp"><WhatsAppIcon size={23}/></a>}</div></div>
       <div><h3>Explore</h3><Link to="/shop">Shop all</Link><Link to="/categories">Categories</Link><Link to="/collections">Collections</Link><Link to="/journal">Journal</Link><Link to="/about">About Us</Link></div>
       <div><h3>Customer care</h3><Link to="/help">Contact</Link><Link to="/faq">FAQs</Link><Link to="/account/orders">Track an order</Link><Link to="/shipping">Shipping</Link><Link to="/returns">Returns</Link></div>
       <div><h3>Information</h3><Link to="/terms">Terms & conditions</Link><Link to="/privacy">Privacy policy</Link><Link to="/account/notifications">Email preferences</Link></div>
