@@ -203,6 +203,52 @@ async function owned(req) {
   if(!order)fail(404,'Order not found.');
   return order;
 }
+// Decide only from the persisted payment and fulfillment state, never from a
+// customer-entered amount or payment reference. Gateway refunds go to source.
+export function automaticRefundKind(order,providers={}){
+  if(order.payment!=='paid'||order.refund!=='none'||!Number.isSafeInteger(order.amounts?.total)||order.amounts.total<=0)return null;
+  if(order.method==='cod'){
+    if(order.fulfillment!=='cancelled'&&order.returns!=='received')return null;
+    return providers.cod&&order.amounts.total>=100&&order.codRefundDestination&&order.codRefundSecret&&!order.codPayoutKey&&!order.codManualLockedAt?'cod':null;
+  }
+  if(order.fulfillment!=='cancelled')return null;
+  if(order.method==='razorpay'&&providers.razorpay&&order.razorpayPayment)return 'razorpay';
+  if(order.method==='stripe'&&providers.stripe&&order.stripeIntent)return 'stripe';
+  return null;
+}
+async function stageAutomaticRefund(order,session){
+  const kind=automaticRefundKind(order,{cod:codPayoutEnabled(),razorpay:razorpayEnabled,stripe:Boolean(stripe)});
+  if(!kind)return null;
+  order.refund='requesting';
+  order.refundAttemptedAt=new Date();
+  if(kind==='cod'){
+    order.codPayoutKey=randomUUID();order.codPayoutSource=payoutSourceHash();order.codPayoutCheckedAt=new Date();
+  }else{
+    order.refundId=null;order.refundAttempt=(order.refundAttempt||0)+1;
+  }
+  order.timeline.push(event('refund_requested','system'));
+  await notice(order,'refund_requested',session);
+  return kind;
+}
+// Provider requests are made only after the durable transaction has committed.
+// Failed network requests are retried using the same idempotency key by reconciliation.
+async function dispatchAutomaticRefund(order){
+  if(order.refund!=='requesting')return;
+  try{
+    if(order.method==='razorpay'&&razorpayEnabled)await refundRazorpay(order);
+    else if(order.method==='stripe'&&stripe)await issueRefund(order);
+    else if(order.method==='cod'&&order.codPayoutKey&&codPayoutEnabled())await reconcileCodPayout(order._id,{create:true});
+  }catch(error){console.error('Automatic refund queued for reconciliation',order.method,error.name);}
+}
+function storeCodDestination(order,input,{requireUpi=false}={}){
+  if(!refundStorageEnabled())fail(503,'Secure refund storage is not configured. Contact support.');
+  if(order.method!=='cod'||order.payment!=='paid'||order.refund!=='none'||order.codPayoutKey||order.codManualLockedAt)fail(409,'Refund destination cannot be changed.');
+  if(input?.confirmedOwner!==true)fail(400,'Confirm the refund account belongs to you.');
+  const destination=normalizeDestination(input);
+  if(requireUpi&&destination.type!=='upi')fail(400,'Enter your own UPI ID for this cancellation.');
+  order.codRefundSecret=sealDestination(destination,order._id);
+  order.codRefundDestination=maskDestination(destination);
+}
 async function issueRefund(order) {
   if(!stripe||!order.stripeIntent)fail(409,'Stripe payment reference is unavailable.');
   if(Date.now()-+order.refundAttemptedAt>23*3600000){
@@ -287,16 +333,18 @@ export function orderRoutes(app) {
     await rate('payment-refresh:'+req.user._id,20,1);
     const order=await owned(req);
     if(order.method==='razorpay'&&order.payment==='awaiting')return res.json(await refreshRazorpay(order,releaseStock));
-    if(razorpayEnabled&&order.method==='razorpay'&&order.refund==='pending'&&order.refundId)await refundRazorpay(order);
+    if(razorpayEnabled&&order.method==='razorpay'&&['requesting','pending'].includes(order.refund))await refundRazorpay(order);
     if(razorpayEnabled&&order.method==='razorpay'&&['paid','refunded'].includes(order.payment)&&!order.paymentDetails)await backfillRazorpayDetails(order);
     if(stripe&&order.stripeSession&&order.payment==='awaiting')await applySession(await stripe.checkout.sessions.retrieve(order.stripeSession));
-    if(order.method==='cod'&&order.codPayoutId&&codPayoutEnabled())await reconcileCodPayout(order._id);
+    if(order.method==='cod'&&order.codPayoutKey&&codPayoutEnabled()&&['requesting','pending'].includes(order.refund))await reconcileCodPayout(order._id,{create:order.refund==='requesting'});
     if(order.method==='stripe'&&stripe&&order.refundId&&['pending','requires_action'].includes(order.refund))await applyRefund(await stripe.refunds.retrieve(order.refundId));
     res.json(await withOrderImages(await owned(req)));
   });
   app.post('/api/orders/:id/request',signed,async(req,res)=>{
     const order=await owned(req),kind=req.body?.kind,reason=text(req.body?.reason,'Reason',400,3);
+    await rate('order-request:'+req.user._id,12,60);
     if(!['cancel','return'].includes(kind))fail(400,'Select cancellation or return.');
+    if(kind==='cancel'&&order.fulfillment==='cancelled')return res.json(await withOrderImages(order));
     if(kind==='cancel'&&order.payment==='awaiting'&&order.method==='razorpay'){const result=await refreshRazorpay(order,releaseStock,{cancel:true});if(result.payment!=='paid')return res.json(result);}
     if(kind==='cancel'&&order.payment==='awaiting'&&order.stripeSession){
       if(!stripe)fail(503,'Payment service unavailable.');
@@ -311,15 +359,30 @@ export function orderRoutes(app) {
     if(kind==='cancel'&&order.method==='stripe'&&order.payment==='awaiting'&&!order.stripeSession&&order.stripeAttemptedAt)fail(409,'Payment creation is being checked. Wait for the payment status to update.');
     const settings=await getSettings();
     const updated=await txn(async session=>{
-      const current=await Order.findOne({_id:order._id,user:req.user._id}).session(session);
+      const current=await Order.findOne({_id:order._id,user:req.user._id}).select('+codRefundSecret').session(session);
       if(kind==='cancel'){
         if(current.payment==='awaiting'&&current.method==='stripe'&&!current.stripeSession&&!current.stripeAttemptedAt){
           await releaseStock(current,session);current.payment='cancelled';current.fulfillment='cancelled';
           current.timeline.push(event('cancelled','customer',reason));await notice(current,'order_cancelled',session);
         }else{
+          if(current.fulfillment==='cancelled')return current; // idempotent repeat
           if(!['confirmed','processing'].includes(current.fulfillment)||current.cancellation?.state==='pending')fail(409,'Cancellation is unavailable.');
-          current.cancellation={state:'pending',reason};
-          current.timeline.push(event('cancellation_requested','customer',reason));await notice(current,'cancellation_requested',session);
+          if(current.method==='cod'&&current.payment==='paid'&&refundStorageEnabled()){
+            if(req.body?.refundDestination)storeCodDestination(current,req.body.refundDestination,{requireUpi:true});
+            else if(!current.codRefundDestination||!current.codRefundSecret)fail(400,'Enter and confirm your UPI ID for the COD refund.');
+          }
+          // Confirmed, paid, unshipped orders may be cancelled directly.
+          // Orders already processing still require the existing staff approval.
+          if(current.fulfillment==='confirmed'&&current.payment==='paid'){
+            current.cancellation={state:'approved',reason};
+            await releaseStock(current,session);current.fulfillment='cancelled';
+            current.timeline.push(event('cancelled','customer',reason));
+            await notice(current,'order_cancelled',session);
+            await stageAutomaticRefund(current,session);
+          }else{
+            current.cancellation={state:'pending',reason};
+            current.timeline.push(event('cancellation_requested','customer',reason));await notice(current,'cancellation_requested',session);
+          }
         }
       }else{
         if(current.fulfillment!=='delivered'||current.payment!=='paid'||current.returns!=='none'||!current.lines.every(line=>line.returnsEligible)||
@@ -329,15 +392,24 @@ export function orderRoutes(app) {
       }
       await current.save({session});return current;
     });
-    res.json(updated);
+    if(updated.refund==='requesting')await dispatchAutomaticRefund(updated);
+    res.json(await withOrderImages(await owned(req)));
   });
   app.put('/api/orders/:id/refund-destination',signed,async(req,res)=>{
     if(!refundStorageEnabled())fail(503,'Secure refund storage is not configured. Contact support.');
     await rate('refund-destination:'+req.user._id,8,60);
-    const order=await owned(req),destination=normalizeDestination(req.body);
-    const saved=await Order.findOneAndUpdate({_id:order._id,user:req.user._id,method:'cod',payment:'paid',returns:{$in:['requested','approved','received']},refund:'none',codPayoutKey:null,codManualLockedAt:null},{$set:{codRefundSecret:sealDestination(destination,order._id),codRefundDestination:maskDestination(destination)}},{returnDocument:'after'});
-    if(!saved)fail(409,'Refund destination cannot be changed after refund processing starts.');
-    res.json({destination:saved.codRefundDestination});
+    const order=await owned(req);
+    const updated=await txn(async session=>{
+      const current=await Order.findOne({_id:order._id,user:req.user._id}).select('+codRefundSecret').session(session);
+      if(!current||!(current.fulfillment==='cancelled'||current.cancellation?.state==='pending'||['requested','approved','received'].includes(current.returns)))fail(409,'No eligible refund request was found.');
+      storeCodDestination(current,req.body);
+      await stageAutomaticRefund(current,session);
+      await current.save({session});
+      return current;
+    });
+    if(updated.refund==='requesting')await dispatchAutomaticRefund(updated);
+    const safe=await owned(req);
+    res.json({destination:safe.codRefundDestination,refund:safe.refund,payment:safe.payment});
   });
   const manage=permit('admin','staff');
   app.get('/api/admin/orders',signed,manage,async(req,res)=>{const filter=orderSearch(req.query.q);if(!filter)fail(400,'Enter the full order ID or eight-character order reference.');res.json(await withOrderImages(await Order.find(filter).sort({createdAt:-1}).limit(150)));});
@@ -351,7 +423,7 @@ export function orderRoutes(app) {
     if(!refundStorageEnabled())fail(503,'Secure refund storage is not configured.');
     if(req.body?.confirm!==true)fail(400,'Confirm manual refund preparation.');
     await rate('manual-refund:'+req.user._id,12);
-    const order=await Order.findOneAndUpdate({_id:id(req.params.id),method:'cod',payment:'paid',returns:'received',refund:'none',codPayoutKey:null,codRefundSecret:{$exists:true}},{$set:{codManualLockedAt:new Date()}},{returnDocument:'after'}).select('+codRefundSecret');
+    const order=await Order.findOneAndUpdate({_id:id(req.params.id),method:'cod',payment:'paid',$or:[{returns:'received'},{fulfillment:'cancelled'}],refund:'none',codPayoutKey:null,codRefundSecret:{$exists:true}},{$set:{codManualLockedAt:new Date()}},{returnDocument:'after'}).select('+codRefundSecret');
     if(!order)fail(409,'No eligible refund destination is available.');
     await Audit.create({actor:req.user._id,type:'manual_refund_destination_access',entity:order._id});
     res.json({destination:openDestination(order.codRefundSecret,order._id)});
@@ -361,7 +433,7 @@ export function orderRoutes(app) {
     const before=action==='refund'?await Order.findById(orderId):null;
     const verifiedRefund=before?.method==='razorpay'&&req.user.role==='admin'&&before.payment==='paid'&&(before.fulfillment==='cancelled'||before.returns==='received')&&input.reference?await verifyRazorpayRefund(before,text(input.reference,'Razorpay refund ID',120)):null;
     const saved=await txn(async session=>{
-      const order=await Order.findById(orderId).session(session);
+      const order=await Order.findById(orderId).select('+codRefundSecret').session(session);
       if(!order)fail(404,'Order not found.');
       if(action==='processing'&&order.fulfillment==='confirmed'&&order.cancellation?.state!=='pending'){order.fulfillment='processing';await notice(order,'order_processing',session);}
       else if(action==='shipped'&&order.fulfillment==='processing'&&order.cancellation?.state!=='pending'){
@@ -375,12 +447,12 @@ export function orderRoutes(app) {
         order.payment='paid';order.paidAt=new Date();order.paymentDetails={type:'cash'};await notice(order,'payment_received',session);
       }else if(['accept_cancel','reject_cancel'].includes(action)&&order.cancellation?.state==='pending'){
         order.cancellation={...order.cancellation,state:action==='accept_cancel'?'approved':'rejected',note};
-        if(action==='accept_cancel'){await releaseStock(order,session);order.fulfillment='cancelled';if(order.payment==='due')order.payment='cancelled';await notice(order,'order_cancelled',session);}
+        if(action==='accept_cancel'){await releaseStock(order,session);order.fulfillment='cancelled';if(order.payment==='due')order.payment='cancelled';await notice(order,'order_cancelled',session);await stageAutomaticRefund(order,session);}
         else await notice(order,'cancellation_declined',session);
       }else if(['approve_return','reject_return'].includes(action)&&order.returns==='requested'){
         order.returns=action==='approve_return'?'approved':'rejected';order.returnCase={...order.returnCase,note};await notice(order,action,session);
       }else if(action==='receive_return'&&order.returns==='approved'){
-        order.returns='received';if(input.restock===true)await releaseStock(order,session);await notice(order,'return_received',session);
+        order.returns='received';if(input.restock===true)await releaseStock(order,session);await notice(order,'return_received',session);if(order.method==='cod')await stageAutomaticRefund(order,session);
       }else if(action==='refund'&&req.user.role==='admin'&&order.payment==='paid'&&(order.fulfillment==='cancelled'||order.returns==='received')){
         if(order.method==='cod'&&input.payout==='auto'){
           if(!codPayoutEnabled()||!order.codRefundDestination)fail(409,'Automatic COD refund requires a configured payout account and customer refund destination.');
@@ -403,6 +475,7 @@ export function orderRoutes(app) {
       await Audit.create([{actor:req.user._id,type:'order_'+action,entity:order._id,detail:{note}}],{session});
       await order.save({session});return order;
     });
+    if(['accept_cancel','receive_return'].includes(action)&&saved.refund==='requesting')await dispatchAutomaticRefund(saved);
     if(action==='refund'&&saved.method==='cod'&&input.payout==='auto')await reconcileCodPayout(saved._id,{create:true});
     if(action==='refund'&&saved.method==='stripe')await issueRefund(saved);
     if(action==='refund'&&saved.method==='razorpay'&&saved.payment==='paid')await refundRazorpay(saved);

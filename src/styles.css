@@ -312,3 +312,14 @@ td,th{border-bottom:1px solid var(--line);padding:.63rem;text-align:left}
 @media(max-width:850px){.checkout-columns{grid-template-columns:1fr}.checkout-payment,.checkout-address{grid-column:1;grid-row:auto;position:static}.checkout-columns .panel{padding:18px}}
 @media(max-width:480px){.product-heart{width:35px;height:35px;top:8px;right:8px}.product-heart svg{width:18px;height:18px}.card-action .cart-add,.card-action .view-bag{min-height:39px;font-size:.8rem}.product-layout .cart-add,.product-layout .view-bag{min-width:130px}.side-cart{width:100%}.side-cart-header{padding:19px 16px 16px}.side-cart-lines{padding:0 16px}.side-cart-footer{padding:16px 16px max(16px,env(safe-area-inset-bottom))}.checkout-columns .panel{padding:16px}.checkout-block-title>span{font-size:.7rem}}
 @media(prefers-reduced-motion:reduce){.side-cart[open]{animation:none}.product-heart{transition:none}}
+
+.cancellation-form{max-width:740px}
+.cancellation-form h2{font-size:1.45rem;letter-spacing:-.035em}
+.refund-preview{display:flex;justify-content:space-between;gap:14px;align-items:center;background:#edf5f0;border:1px solid #dbe9dd;border-radius:9px;padding:14px 16px;margin:0 0 13px}
+.refund-preview div{display:grid;gap:5px}
+.refund-preview small,.refund-preview>span{color:#466858;font-size:.8rem}
+.refund-preview strong{font-size:1.25rem;color:#214940}
+.refund-upi-fields{background:#f8faf7;padding:16px;border:1px solid #e1e8df;border-radius:8px;margin:12px 0}
+.refund-upi-fields h3{font-size:1rem;margin-bottom:6px}
+.refund-upi-fields p{font-size:.83rem}
+.cancellation-form .actions{margin-top:16px}

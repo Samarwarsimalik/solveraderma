@@ -116,7 +116,7 @@ export function AdminOrder(){
       actions.push(['refund',order.method==='cod'?'Record completed manual refund':'Issue / reconcile full refund']);
     }
     return <><Heading title={'Order #'+order._id.slice(-8).toUpperCase()}/><Message {...message}/>
-      <p>{order.email||order.address?.phone}</p>{user.role==='admin'&&order.method==='cod'&&order.payment==='paid'&&order.returns==='received'&&order.refund==='none'&&order.codRefundDestination&&!order.codPayoutKey&&<ManualRefundDestination order={order} onLock={record.reload}/>}{order.method==='cod'&&order.codPayoutKey&&<p className='notice'>COD payout: {nice(order.codPayoutStatus||order.refund)}. Do not send a second manual transfer. Check the provider dashboard if unresolved.</p>}
+      <p>{order.email||order.address?.phone}</p>{user.role==='admin'&&order.method==='cod'&&order.payment==='paid'&&(order.returns==='received'||order.fulfillment==='cancelled')&&order.refund==='none'&&order.codRefundDestination&&!order.codPayoutKey&&<ManualRefundDestination order={order} onLock={record.reload}/>}{order.method==='cod'&&order.codPayoutKey&&<p className='notice'>COD payout: {nice(order.codPayoutStatus||order.refund)}. Do not send a second manual transfer. Check the provider dashboard if unresolved.</p>}
       {actions.length>0&&<form className="panel order-actions" onSubmit={update}><fieldset disabled={busy}>
         <Field label="Order action"><select value={selected} onChange={e=>setSelected(e.target.value)} required>
           <option value="">Choose an action</option>{actions.map(([key,label])=><option value={key} key={key}>{label}</option>)}

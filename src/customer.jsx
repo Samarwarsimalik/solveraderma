@@ -298,7 +298,7 @@ export function OrderSummary({order,admin=false}){
     <div className="status-grid">{[['Payment',order.payment],['Fulfillment',order.fulfillment],['Return',order.returns],['Refund',order.refund]].map(([label,value])=>
       <div key={label}><span>{label}</span><strong>{nice(value)}</strong></div>)}</div>
     <section className="panel payment-record"><h2>Payment details</h2><dl className="breakdown"><div><dt>Payment method</dt><dd>{paymentLabel(order)}</dd></div><div><dt>Payment provider</dt><dd>{gatewayLabel(order)}</dd></div><div><dt>Payment status</dt><dd>{nice(order.payment)}</dd></div>{order.paidAt&&<div><dt>Paid on (IST)</dt><dd>{dateTime(order.paidAt)}</dd></div>}{paymentReference(order)&&<div><dt>Transaction reference</dt><dd className="order-id">{paymentReference(order)}</dd></div>}{order.codRefundDestination&&<div><dt>Refund destination</dt><dd>{order.codRefundDestination.masked}</dd></div>}{order.codManualLockedAt&&order.refund==='none'&&<div><dt>Refund processing</dt><dd>Manual transfer being arranged</dd></div>}{order.codPayoutUtr&&<div><dt>Refund bank reference (UTR)</dt><dd>{order.codPayoutUtr}</dd></div>}{(order.refundId||order.returnCase?.refundReference)&&<div><dt>Refund reference</dt><dd className="order-id">{order.refundId||order.returnCase.refundReference}</dd></div>}</dl></section>
-    {(order.returns!=='none'||order.refund!=='none')&&<section className="panel"><h2>Return & refund</h2><p>Return: {nice(order.returns)}</p><p>Refund: {nice(order.refund)}</p>{order.returnCase?.note&&<p>{order.returnCase.note}</p>}{order.refund==='succeeded'?<p>Refund confirmed. The provider has confirmed processing. Check your original payment source or saved COD refund account.</p>:order.refund==='failed'?<p>Refund could not be confirmed. Contact the store for review; do not submit another payout until reconciled.</p>:order.refund==='requesting'||order.refund==='pending'?<p>Refund is being processed. You can refresh the status here.</p>:order.returns==='received'?<p>Item received. The store will process your eligible refund.</p>:order.returns==='requested'?<p>We are reviewing your return request.</p>:order.returns==='approved'?<p>Return approved. Follow the store instructions to send the item back.</p>:null}</section>}
+    {(order.fulfillment==='cancelled'||order.returns!=='none'||order.refund!=='none')&&<section className="panel"><h2>Return & refund</h2><p>Return: {nice(order.returns)}</p><p>Refund: {nice(order.refund)}</p>{order.returnCase?.note&&<p>{order.returnCase.note}</p>}{order.refund==='succeeded'?<p>Refund confirmed. The provider has confirmed processing. Check your original payment source or saved COD refund account.</p>:order.refund==='failed'?<p>Refund could not be confirmed. Contact the store for review; do not submit another payout until reconciled.</p>:order.refund==='requesting'||order.refund==='pending'?<p>Refund is being processed. You can refresh the status here.</p>:order.returns==='received'?<p>Item received. The store will process your eligible refund.</p>:order.returns==='requested'?<p>We are reviewing your return request.</p>:order.returns==='approved'?<p>Return approved. Follow the store instructions to send the item back.</p>:order.fulfillment==='cancelled'&&order.payment==='paid'?<p>Cancellation confirmed. Refund initiation is pending; contact support if it does not update.</p>:order.fulfillment==='cancelled'&&order.payment==='cancelled'?<p>Order cancelled. No refund is due because no payment was collected.</p>:null}</section>}
     <section className="panel"><h2>Items & total</h2>{order.lines.map((line,i)=><div className="order-product invoice-product" key={i}><Image image={line.image}/><div><strong>{line.title}</strong><small>Size / variant: {line.option||'Standard'}</small><small>SKU: {line.sku||'—'} · Quantity: {line.quantity}</small><small>Unit price: {money(line.price)}</small></div><strong>{money(line.quantity*line.price)}</strong></div>)}
       <Breakdown amounts={order.amounts}/>
       {(order.paidAt||['confirmed','processing','shipped','delivered'].includes(order.fulfillment))&&
@@ -331,18 +331,20 @@ export function PrintInvoice({admin=false}){
   }}</Load>;
 }
 function CodRefundDestination({order,onSaved}){
+  const {config}=useStore();
+  const eligible=order.fulfillment==='cancelled'||order.returns==='received';
   const [type,setType]=useState('upi'),[busy,setBusy]=useState(false),[message,setMessage]=useState({});
   async function save(event){
     event.preventDefault();const form=event.currentTarget;setBusy(true);setMessage({});
-    try{await request('/orders/'+order._id+'/refund-destination','PUT',{...Object.fromEntries(new FormData(form)),type});form.reset();setMessage({note:'Refund destination saved securely.'});onSaved();}
+    try{const values=Object.fromEntries(new FormData(form));const result=await request('/orders/'+order._id+'/refund-destination','PUT',{...values,type,confirmedOwner:values.confirmedOwner==='on'});form.reset();setMessage({note:result.refund==='succeeded'?'Refund confirmed by the provider.':result.refund==='requesting'||result.refund==='pending'?'Refund submitted. Track the status on this order.':'Refund destination saved securely.'});onSaved();}
     catch(e){setMessage({error:e.message});}finally{setBusy(false);}
   }
-  return <section className="panel"><h2>COD refund destination</h2><p>Use your own bank or UPI account. The store will process your refund only after the return is accepted and received. Double-check the details before saving.</p>
+  return <section className="panel"><h2>COD refund destination</h2><p>Use your own bank or UPI account. {eligible?(config.codPayoutAvailable?'Submitting eligible refund details initiates the payout automatically.':'The store will arrange an approved refund after your details are saved.'):'The refund will start once your cancellation is approved or returned item is received.'} Double-check your details before submitting.</p>
     {order.codRefundDestination&&<p>Saved destination: <strong>{order.codRefundDestination.masked}</strong></p>}
     <form onSubmit={save}><fieldset disabled={busy}><Field label="Refund method"><select value={type} onChange={e=>setType(e.target.value)}><option value="upi">UPI account</option><option value="bank">Bank account</option></select></Field>
       <Field label="Account holder name" name="name" required maxLength={80} autoComplete="off"/>
       {type==='upi'?<><Field label="UPI ID" name="vpa" required autoComplete="off"/><Field label="Confirm UPI ID" name="confirmVpa" required autoComplete="off"/></>:<><Field label="Bank account number" name="account" inputMode="numeric" required autoComplete="off"/><Field label="Confirm bank account number" name="confirmAccount" inputMode="numeric" required autoComplete="off"/><Field label="IFSC code" name="ifsc" required maxLength={11} autoComplete="off"/></>}
-      <label className="check"><input type="checkbox" required/> I confirm that these details belong to me and are correct.</label><button>{busy?'Saving…':'Save refund destination'}</button>
+      <label className="check"><input type="checkbox" name="confirmedOwner" required/> I confirm that these details belong to me and are correct.</label><button>{busy?'Submitting…':eligible&&config.codPayoutAvailable?'Submit refund details':'Save refund destination'}</button>
     </fieldset></form><Message {...message}/></section>;
 }
 export function OrderDetail(){
@@ -362,6 +364,7 @@ export function OrderDetail(){
   }
   return <Load record={record}>{order=>{
     const canCancel=['awaiting_payment','confirmed','processing'].includes(order.fulfillment)&&order.cancellation?.state!=='pending';
+    const collectCancelUpi=action==='cancel'&&order.method==='cod'&&order.payment==='paid'&&config.codRefundAvailable;
     const canReturn=order.fulfillment==='delivered'&&order.payment==='paid'&&order.returns==='none'&&
       order.lines.every(line=>line.returnsEligible)&&+new Date(order.deliveredAt)>=Date.now()-(config.returnDays||14)*86400000;
     return <><Heading title={'Order #'+order._id.slice(-8).toUpperCase()}/>
@@ -372,10 +375,26 @@ export function OrderDetail(){
         {canCancel&&<button className="outline" onClick={()=>setAction('cancel')}>Request cancellation</button>}
         {canReturn&&<button className="outline" onClick={()=>setAction('return')}>Request return</button>}
       </div>
-      {action&&<form className="panel order-actions" onSubmit={e=>{e.preventDefault();send('request',{kind:action,reason:new FormData(e.currentTarget).get('reason')});}}>
-        <Field label="Reason"><textarea name="reason" required minLength={3} maxLength={400}/></Field><button disabled={busy}>Submit request</button>
+      {action&&<form className="panel order-actions cancellation-form" onSubmit={e=>{
+        e.preventDefault();const values=Object.fromEntries(new FormData(e.currentTarget));
+        send('request',{kind:action,reason:values.reason,...(collectCancelUpi?{refundDestination:{type:'upi',name:values.name,vpa:values.vpa,confirmVpa:values.confirmVpa,confirmedOwner:values.confirmedOwner==='on'}}:{})});
+      }}>
+        <fieldset disabled={busy}><h2>{action==='cancel'?'Cancel order':'Request return'}</h2>
+        {action==='cancel'&&order.payment==='paid'&&<div className="refund-preview"><div><small>Refund amount</small><strong>{money(order.amounts.total)}</strong></div><span>{order.method==='cod'?'Your UPI account':'Original payment method'}</span></div>}
+        {action==='cancel'&&order.payment==='paid'&&order.method!=='cod'&&<p className="muted">{order.fulfillment==='confirmed'?'Submitting cancels your order and initiates the refund to the original payment method.':'A refund to the original payment method will start after the cancellation is approved.'} No UPI ID is needed for online payments.</p>}
+        {action==='cancel'&&order.payment!=='paid'&&<p className="muted">No payment was collected. There is no refund due.</p>}
+        <Field label="Reason"><textarea name="reason" required minLength={3} maxLength={400}/></Field>
+        {collectCancelUpi&&<div className="refund-upi-fields"><h3>Refund destination</h3><p className="muted">Enter your own UPI ID. {config.codPayoutAvailable?'The eligible payout will be initiated after cancellation.':'The store will process the refund using these details.'}</p>
+          <Field label="Account holder name" name="name" maxLength={80} required autoComplete="off"/>
+          <Field label="UPI ID" name="vpa" required maxLength={120} placeholder="name@bank" autoComplete="off"/>
+          <Field label="Confirm UPI ID" name="confirmVpa" required maxLength={120} placeholder="Re-enter UPI ID" autoComplete="off"/>
+          <label className="check"><input type="checkbox" name="confirmedOwner" required/> I confirm this UPI ID belongs to me.</label>
+        </div>}
+        {action==='cancel'&&order.method==='cod'&&order.payment==='paid'&&!config.codRefundAvailable&&<p className="notice">Secure UPI collection is not configured. Contact support for the approved refund.</p>}
+        <div className="actions"><button disabled={busy}>{busy?'Submitting…':action==='cancel'&&order.payment==='paid'?'Submit cancellation & refund':'Submit request'}</button><button type="button" className="outline" onClick={()=>setAction('')}>Back</button></div>
+        </fieldset>
       </form>}
-      {order.method==='cod'&&order.payment==='paid'&&['requested','approved','received'].includes(order.returns)&&order.refund==='none'&&!order.codPayoutKey&&!order.codManualLockedAt&&(config.codRefundAvailable?<CodRefundDestination order={order} onSaved={record.reload}/>:<section className='panel'><h2>COD refund</h2><p>Contact the store for a secure manual refund arrangement.</p><Link className='button outline' to='/help'>Contact store</Link></section>)}
+      {!collectCancelUpi&&order.method==='cod'&&order.payment==='paid'&&(order.fulfillment==='cancelled'||order.cancellation?.state==='pending'||['requested','approved','received'].includes(order.returns))&&order.refund==='none'&&!order.codPayoutKey&&!order.codManualLockedAt&&(config.codRefundAvailable?<CodRefundDestination order={order} onSaved={record.reload}/>:<section className='panel'><h2>COD refund</h2><p>Contact the store for a secure manual refund arrangement.</p><Link className='button outline' to='/help'>Contact store</Link></section>)}
       <OrderSummary order={order}/>
     </>;
   }}</Load>;

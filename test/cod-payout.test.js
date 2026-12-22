@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import {address} from '../server/core.js';
+import {automaticRefundKind} from '../server/orders.js';
 import {codVerificationMode,codVerificationAvailable} from '../server/cod.js';
 import {normalizeDestination,maskDestination,sealDestination,openDestination,payoutBody,validatePayout} from '../server/cod-payout.js';
 const order={_id:'abcdef012345678901234567',user:'abcdef012345678901234568',email:'test@example.com',address:{phone:'+919876543210'},amounts:{total:150000}};
@@ -39,4 +40,20 @@ test('payout request uses server order total and source account, and verifies pr
  assert.equal(validatePayout(order,{...result,status:'reversed'}),'failed');
  assert.throws(()=>validatePayout(order,{...result,amount:1}));
  assert.throws(()=>validatePayout(order,{...result,reference_id:'wrong'}));
+});
+
+test('automatic refund choice never redirects a gateway refund or pays an unpaid order',()=>{
+ const providers={razorpay:true,stripe:true,cod:true};
+ const paid={payment:'paid',fulfillment:'cancelled',refund:'none',amounts:{total:59900},returns:'none'};
+ assert.equal(automaticRefundKind({...paid,method:'razorpay',razorpayPayment:'pay_verified',codRefundDestination:{masked:'a***@upi'},codRefundSecret:'encrypted'},providers),'razorpay');
+ assert.equal(automaticRefundKind({...paid,method:'stripe',stripeIntent:'pi_verified'},providers),'stripe');
+ assert.equal(automaticRefundKind({...paid,method:'razorpay'},providers),null);
+ for(const fulfillment of ['confirmed','processing','shipped','delivered'])assert.equal(automaticRefundKind({...paid,method:'razorpay',razorpayPayment:'pay_verified',fulfillment},providers),null);
+ const cod={...paid,method:'cod',codRefundDestination:{masked:'a***@upi'},codRefundSecret:'encrypted'};
+ assert.equal(automaticRefundKind(cod,providers),'cod');
+ assert.equal(automaticRefundKind({...cod,fulfillment:'delivered',returns:'received'},providers),'cod');
+ for(const patch of [{payment:'due'},{refund:'requesting'},{refund:'succeeded'},{codPayoutKey:'existing-payout'},{codManualLockedAt:new Date()},{codRefundSecret:null},{fulfillment:'processing'},{fulfillment:'delivered',returns:'approved'},{amounts:{total:99}}]){
+   assert.equal(automaticRefundKind({...cod,...patch},providers),null);
+ }
+ assert.equal(automaticRefundKind(cod,{...providers,cod:false}),null);
 });

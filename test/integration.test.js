@@ -15,7 +15,7 @@ test('replica-set store: editor, COD, Razorpay webhook, inventory, roles, invoic
   const mongo=await mongoose.createConnection(mongoUrl.href).asPromise();
   const testKey='rzp_test_local_mock';
   const webhookKey='whsec_local_mock';
-  const sessions=new Map(),payments=new Map(),refunds=new Map();
+  const sessions=new Map(),payments=new Map(),refunds=new Map(),refundKeys=new Map();
   let n=0;
   const provider=createServer(async(req,res)=>{
     const raw=Buffer.concat(await Array.fromAsync(req)).toString();
@@ -37,7 +37,8 @@ test('replica-set store: editor, COD, Razorpay webhook, inventory, roles, invoic
       }else{result=sessions.get(parts[3]);if(parts[4]==='cancel'&&result)result.status='cancelled';}
     }else if(parts[2]==='payments'){
       if(parts[4]==='refund'&&req.method==='POST'){
-        result={id:'rfnd_mock'+ ++n,payment_id:parts[3],currency:'INR',status:'pending',amount:data.amount,receipt:data.receipt};refunds.set(result.id,result);
+        const key=req.headers['x-refund-idempotency'];result=refundKeys.get(key);
+        if(!result){result={id:'rfnd_mock'+ ++n,payment_id:parts[3],currency:'INR',status:'pending',amount:data.amount,receipt:data.receipt};refunds.set(result.id,result);refundKeys.set(key,result);}
       }else if(parts[4]==='refunds'&&parts[5])result=refunds.get(parts[5]);
       else result=payments.get(parts[3]);
     }
@@ -138,6 +139,22 @@ test('replica-set store: editor, COD, Razorpay webhook, inventory, roles, invoic
     assert.equal((await ask('/api/products/test-lantern')).data.variants[0].stock,2);
     await ask('/api/orders/'+cod._id+'/request','POST',{kind:'cancel',reason:'Cancellation test'},buyer);
     await ask('/api/admin/orders/'+cod._id,'PATCH',{action:'accept_cancel'},admin);
+    assert.equal((await ask('/api/products/test-lantern')).data.variants[0].stock,3);
+    // Customer cancels a confirmed prepaid order; the server starts a source refund
+    // without requiring an arbitrary UPI destination. A repeated submission is idempotent.
+    const cancelQuote=(await ask('/api/checkout/quote','POST',input,buyer)).data;
+    const cancelOrder=(await ask('/api/orders','POST',{...input,method:'razorpay',fingerprint:cancelQuote.fingerprint,requestId:randomUUID()},buyer,201)).data.order;
+    const cancelLink=sessions.get(cancelOrder.razorpayLink);
+    Object.assign(cancelLink,{status:'paid',amount_paid:cancelLink.amount,order_id:'order_autocancel',payments:[{payment_id:'pay_autocancel'}]});
+    payments.set('pay_autocancel',{id:'pay_autocancel',status:'captured',amount:cancelLink.amount,currency:'INR',order_id:cancelLink.order_id,method:'upi'});
+    await ask('/api/orders/'+cancelOrder._id+'/refresh','POST',{},buyer);
+    const canceled=(await ask('/api/orders/'+cancelOrder._id+'/request','POST',{kind:'cancel',reason:'Customer automatic cancellation'},buyer)).data;
+    assert.equal(canceled.fulfillment,'cancelled');assert.equal(canceled.refund,'pending');
+    const auto=[...refunds.values()].find(x=>x.payment_id==='pay_autocancel');assert.equal(auto.amount,cancelLink.amount);
+    await ask('/api/orders/'+cancelOrder._id+'/request','POST',{kind:'cancel',reason:'Repeat request'},buyer);
+    assert.equal([...refunds.values()].filter(x=>x.payment_id==='pay_autocancel').length,1);
+    auto.status='processed';await ask('/api/orders/'+cancelOrder._id+'/refresh','POST',{},buyer);
+    assert.equal((await ask('/api/orders/'+cancelOrder._id,'GET',undefined,buyer)).data.payment,'refunded');
     assert.equal((await ask('/api/products/test-lantern')).data.variants[0].stock,3);
     const editorMail='editor@example.test';
     const editorCode=(await ask('/api/auth/register','POST',{name:'Blog Editor',email:editorMail,password})).data.demoCode;

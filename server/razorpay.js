@@ -5,18 +5,45 @@ import {Order} from './models.js';
 import {env,fail,origin,txn,hash} from './core.js';
 import {notice} from './notify.js';
 import {deliveryEstimate} from './delivery.js';
-export const razorpayEnabled=Boolean(env.RAZORPAY_KEY_ID&&env.RAZORPAY_KEY_SECRET);
+const keyId=(env.RAZORPAY_KEY_ID||'').trim(),keySecret=(env.RAZORPAY_KEY_SECRET||'').trim();
+export const razorpayEnabled=Boolean(keyId&&keySecret);
 const event=(status,note='')=>({status,actor:'razorpay',at:new Date(),note});
 const reference=order=>'sd-'+String(order._id);
 const valid=(id,prefix)=>typeof id==='string'&&new RegExp('^'+prefix+'_[A-Za-z0-9]+$').test(id);
+// Razorpay may return HTTP 400 for invalid credentials as well as request errors.
+// Keep the customer-facing response generic, but provide a safe diagnosis in server logs.
+function safeDiagnostic(value){
+  let message=typeof value==='string'?value:'';
+  for(const secret of [keyId,keySecret,Buffer.from(keyId+':'+keySecret).toString('base64')]){
+    if(secret)message=message.split(secret).join('[redacted]');
+  }
+  return message.replace(/\brzp_(?:live|test)_[A-Za-z0-9_-]+/gi,'[redacted]')
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,'[email]')
+    .replace(/\b\d{10,}\b/g,'[number]').replace(/[\r\n\t]/g,' ').slice(0,240);
+}
 async function api(path,method='GET',body,extraHeaders={}){
   if(!razorpayEnabled)fail(503,'Razorpay is not configured.');
+  const endpoint=path.split('?')[0].replace(/(?:plink|pay|rfnd|order)_[A-Za-z0-9]+/g,'[id]');
+  const mode=keyId.startsWith('rzp_live_')?'live':keyId.startsWith('rzp_test_')?'test':'unknown';
+  let response;
   try{
     const base=env.NODE_ENV==='test'&&env.RAZORPAY_TEST_BASE?env.RAZORPAY_TEST_BASE:'https://api.razorpay.com/v1';
-    const result=await fetch(base+path,{method,headers:{Authorization:'Basic '+Buffer.from(env.RAZORPAY_KEY_ID+':'+env.RAZORPAY_KEY_SECRET).toString('base64'),'Content-Type':'application/json',...extraHeaders},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(12000),redirect:'error'});
-    if(!result.ok)throw Error('Provider HTTP '+result.status);
-    return await result.json();
-  }catch(e){console.error('Razorpay API:',e.message);fail(502,'Payment service is temporarily unavailable. Retry from your order.');}
+    response=await fetch(base+path,{method,headers:{Authorization:'Basic '+Buffer.from(keyId+':'+keySecret).toString('base64'),'Content-Type':'application/json',...extraHeaders},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(12000),redirect:'error'});
+  }catch(e){
+    console.error('Razorpay network error:',{method,endpoint,mode,description:safeDiagnostic(e.message)});
+    fail(502,'Payment service is temporarily unavailable. Retry from your order.');
+  }
+  const result=await response.json().catch(()=>null);
+  if(!response.ok){
+    const error=result?.error||{};
+    console.error('Razorpay API:',{method,endpoint,mode,status:response.status,code:safeDiagnostic(error.code)||'UNKNOWN',description:safeDiagnostic(error.description)||'No error description returned',field:safeDiagnostic(error.field)||undefined,reason:safeDiagnostic(error.reason)||undefined});
+    fail(502,'Payment service is temporarily unavailable. Retry from your order.');
+  }
+  if(!result||typeof result!=='object'){
+    console.error('Razorpay API: Invalid response',{method,endpoint,mode,status:response.status});
+    fail(502,'Payment service is temporarily unavailable. Retry from your order.');
+  }
+  return result;
 }
 async function findLink(order){
   if(order.razorpayLink)return api('/payment_links/'+encodeURIComponent(order.razorpayLink));
@@ -113,7 +140,7 @@ export async function verifyRazorpayRefund(order,refundId){
   return refund;
 }
 
-// An admin must authorize a full refund after cancellation or received return.
+// A confirmed automatic cancellation or authorized admin action stages the full refund.
 // The same attempt always reuses the same provider idempotency key.
 export async function refundRazorpay(order){
   if(!valid(order.razorpayPayment,'pay')||!order.refundAttempt)fail(409,'Razorpay payment reference unavailable.');
