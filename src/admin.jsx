@@ -1,12 +1,13 @@
 import {paymentLabel} from '../shared/commerce.js';
 import React,{useEffect,useState} from 'react';
 import {Link,NavLink,useNavigate,useParams} from 'react-router-dom';
-import {Archive,ChartColumn,ImagePlus,LayoutDashboard,Package,PenLine,Settings,Truck,Users,Layers,Tags,Percent,Receipt,PanelTop,MessageCircle,FileText,ChevronDown,LogOut,UserRound,Wallet,ShoppingBag,TrendingUp} from 'lucide-react';
+import {Archive,ChartColumn,ImagePlus,LayoutDashboard,Package,PenLine,Settings,Truck,Users,Layers,Tags,Percent,Receipt,PanelTop,MessageCircle,FileText,ChevronDown,LogOut,UserRound,Wallet,ShoppingBag,TrendingUp,Trash2,ChevronLeft,ChevronRight} from 'lucide-react';
 import {money,nice,request,slugify} from './api';
 import {useStore} from './state';
 import {AccountRequired,Empty,Field,Heading,Image,Load,Message,useLoad} from './ui';
 import {MediaPicker,RichEditor} from './editor';
-import {PostView,ProductView} from './shop';
+import {PostView,ProductView,JournalBanner} from './shop';
+import {journalDefaults} from '../shared/journal.js';
 import {OrderSummary,OrderSearch,OrderCard,dateTime,expectedDelivery} from './customer';
 
 export function AdminLayout({children}){
@@ -33,6 +34,7 @@ export function AdminLayout({children}){
       ['Tax','/admin/tax',Receipt,['admin']],
       ['Delivery','/admin/delivery',Truck,['admin']],
       ['Homepage banners','/admin/banners',PanelTop,['admin']],
+      ['Journal banner','/admin/journal-banner',PenLine,['admin']],
       ['Contact & social','/admin/social',MessageCircle,['admin']],
       ['Help & policies','/admin/policies',FileText,['admin']],['About Us','/admin/about',FileText,['admin']],['Customer testimonials','/admin/testimonials',MessageCircle,['admin']],['Product reviews','/admin/reviews',MessageCircle,['admin']]
     ]]
@@ -320,10 +322,41 @@ export function ContentEditor({blog=false}){
     <Load record={record}>{data=><EditContent key={type+id} blog={blog} initial={data} routeId={id}/>}</Load>;
 }
 export function LibraryPage(){
-  const [open,setOpen]=useState(false),record=useLoad('/admin/media');
-  return <><Heading title="Media library"><button onClick={()=>setOpen(true)}>Upload or edit media</button></Heading>
-    <Load record={record}>{data=>data.length?<div className="media-grid">{data.map(item=><div className="panel" key={item._id}><Image image={item}/><p>{item.name}</p></div>)}</div>:<Empty>No photos yet.</Empty>}</Load>
-    {open&&<MediaPicker multiple onClose={()=>{setOpen(false);record.reload();}} onPick={()=>{setOpen(false);record.reload();}}/>}
+  const {user}=useStore();
+  const [open,setOpen]=useState(false),[pages,setPages]=useState(['']),[busy,setBusy]=useState(''),[confirm,setConfirm]=useState(null),[message,setMessage]=useState({});
+  const cursor=pages.at(-1),record=useLoad('/admin/media'+(cursor?'?before='+encodeURIComponent(cursor):''));
+  const canDelete=user?.role==='admin';
+  function reset(){setPages(['']);record.reload();}
+  async function remove(){
+    if(!confirm||busy)return;
+    const key=String(confirm._id||confirm.id);
+    setBusy(key);setMessage({});
+    try{
+      await request('/admin/media/'+encodeURIComponent(key),'DELETE');
+      setConfirm(null);setMessage({note:'Image deleted.'});record.reload();
+    }catch(error){setConfirm(null);setMessage({error:error.message});}
+    finally{setBusy('');}
+  }
+  return <><Heading title="Media library"><button onClick={()=>setOpen(true)} disabled={!!busy}>Upload or edit media</button></Heading>
+    <Message {...message}/>
+    {record.error&&<button type="button" className="outline" onClick={record.reload}>Retry loading images</button>}
+    <Load record={record}>{data=><>
+      {data.length?<div className="media-grid library-grid">{data.map(item=><article className="panel library-image-card" key={item._id||item.id}>
+        <Image image={item}/><p title={item.name}>{item.name||'Image'}</p>
+        <small className="muted">{item.bytes?Math.round(item.bytes/1024)+' KB':''}</small>
+        {canDelete&&<button type="button" className="media-delete outline" disabled={!!busy} onClick={()=>{setMessage({});setConfirm(item);}} aria-label={'Delete '+(item.name||'image')}><Trash2 size={16}/> Delete</button>}
+      </article>)}</div>:<Empty>No images on this page.</Empty>}
+      {(pages.length>1||data.length===60)&&<nav className="media-library-pages" aria-label="Media library pages">
+        <button type="button" className="outline" disabled={pages.length===1||!!busy} onClick={()=>setPages(old=>old.slice(0,-1))}><ChevronLeft size={16}/> Previous</button>
+        <span className="muted">Page {pages.length}</span>
+        <button type="button" className="outline" disabled={data.length<60||!!busy} onClick={()=>setPages(old=>[...old,String(data.at(-1)._id||data.at(-1).id)])}>Next <ChevronRight size={16}/></button>
+      </nav>}
+    </>}</Load>
+    {confirm&&<div className="overlay"><section className="panel modal media-delete-dialog" role="alertdialog" aria-modal="true" aria-labelledby="media-delete-title">
+      <h2 id="media-delete-title">Delete this image?</h2><p><strong>{confirm.name||'Image'}</strong> will be permanently removed from the media library. Images used in saved content or orders cannot be deleted.</p>
+      <div className="actions"><button type="button" className="outline" disabled={!!busy} onClick={()=>setConfirm(null)}>Cancel</button><button type="button" className="media-delete-confirm" disabled={!!busy} onClick={remove}>{busy?'Deleting…':'Delete image'}</button></div>
+    </section></div>}
+    {open&&<MediaPicker multiple onClose={()=>{setOpen(false);reset();}} onPick={()=>{setOpen(false);reset();}}/>}
   </>;
 }
 function TaxonomyMedia({names,rows,onChange}){
@@ -337,6 +370,7 @@ const settingsTabs={
   tax:{title:'Tax',description:'Configure the tax rate applied at checkout.',fields:['taxBps'],icon:Receipt},
   delivery:{title:'Delivery',description:'Manage shipping zones, fees, COD and return window.',fields:['zones','cod','returnDays'],icon:Truck},
   banners:{title:'Homepage banners',description:'Manage the storefront carousel and campaign links.',fields:['banners'],icon:PanelTop},
+  'journal-banner':{title:'Journal banner',description:'Customize the headline, description and image at the top of the public journal.',fields:['journalBanner'],icon:PenLine},
   social:{title:'Contact & social',description:'Configure customer support and social channels.',fields:['social'],icon:MessageCircle},
   policies:{title:'Help & policies',description:'Manage information and policy pages.',fields:['policies'],icon:FileText}
 };
@@ -359,6 +393,16 @@ function SettingsForm({initial,section}){
     {taxonomy&&<><section className="panel"><h2>{tab.title} list</h2><Field label={tab.title+' · one per line'}><textarea rows={4} value={(form[section]||[]).join('\n')} onChange={e=>field(section,e.target.value.split('\n'))}/></Field><p className="muted">Use the same name in each product to include it in this group.</p></section>
     <section className="panel"><h2>Images & banners</h2><TaxonomyMedia names={form[section]||[]} rows={form[mediaKey]||[]} onChange={v=>field(mediaKey,v)}/></section></>}
     {section==='banners'&&<section className="panel"><h2>Carousel banners</h2>{(form.banners||[]).map((b,i)=>{const change=(key,value)=>field('banners',form.banners.map((x,j)=>i===j?{...x,[key]:value}:x));return <div key={i} className="panel"><SingleImage label="Upload banner image" item={b.image} onChange={v=>change('image',v)}/><Field label="Headline" value={b.title} onChange={e=>change('title',e.target.value)}/><h3>Description</h3><RichEditor initial={b.description||''} onChange={value=>change('description',value)}/><Field label="Internal link (e.g. /shop)" value={b.link} onChange={e=>change('link',e.target.value)}/><button type="button" className="text" onClick={()=>field('banners',form.banners.filter((_,j)=>i!==j))}>Remove banner</button></div>;})}<button type="button" className="outline" disabled={(form.banners||[]).length>=8} onClick={()=>field('banners',[...(form.banners||[]),{title:'',description:'',link:'/shop',image:null}])}>Add banner</button></section>}
+    {section==='journal-banner'&&<section className="panel journal-settings">
+      <div className="journal-settings-fields"><h2>Banner content</h2>
+        <Field label="Headline" maxLength={100} placeholder={journalDefaults.title} value={form.journalBanner?.title||''} onChange={e=>field('journalBanner',{...form.journalBanner,title:e.target.value})}/>
+        <Field label="Description"><textarea rows={4} maxLength={500} placeholder={journalDefaults.description} value={form.journalBanner?.description||''} onChange={e=>field('journalBanner',{...form.journalBanner,description:e.target.value})}/></Field>
+        <SingleImage label="Upload / choose banner image" item={form.journalBanner?.image} onChange={v=>field('journalBanner',{...form.journalBanner,image:v})}/>
+        <p className="muted">Choose a landscape image. Leave fields blank or remove the image to use the default design. Save below to publish.</p>
+        <button type="button" className="outline" onClick={()=>field('journalBanner',{title:'',description:'',image:null})}>Restore default banner</button>
+      </div>
+      <div className="journal-settings-preview"><h2>Live preview</h2><JournalBanner banner={form.journalBanner} preview/></div>
+    </section>}
     {section==='social'&&<section className="panel"><h2>Contact and social channels</h2>{['email','phone','hours','address','whatsapp','instagram','facebook','youtube'].map(key=><Field key={key} label={key==='whatsapp'?'WhatsApp number with country code':key} value={form.social?.[key]||''} onChange={e=>field('social',{...form.social,[key]:e.target.value})}/>)}</section>}
     {section==='policies'&&<section className="panel"><h2>Help and policy pages</h2><p>Enter your actual store terms and support information before launch.</p>{['help','faq','terms','privacy','shipping','returns'].map(key=><section className="policy-editor" key={key}><h3>{key==='faq'?'Legacy FAQ content (used only when no FAQ questions are entered)':nice(key)}</h3><RichEditor initial={form.policies?.[key]||''} onChange={value=>field('policies',{...form.policies,[key]:value})}/></section>)}<h2>FAQ questions & answers</h2><Rows items={form.policies?.faqItems||[]} onChange={faqItems=>field('policies',{...form.policies,faqItems})} fields={ [['question','Question'],['answer','Answer','rich']] } label="FAQ" empty={()=>({id:crypto.randomUUID(),question:'',answer:''})}/></section>}
     {section==='tax'&&<section className="panel"><h2>Checkout tax</h2><Field label="Tax percent" type="number" min="0" max="100" step="0.01" value={form.taxBps/100} onChange={e=>field('taxBps',Math.round(Number(e.target.value)*100))}/><p className="muted">This is a store-wide rate. Configure the rate applicable to your store and products.</p></section>}

@@ -18,7 +18,7 @@ function ReviewCard({row,testimonial=false}){
     {row.reply&&<div className="review-reply"><strong>SolveraDerma</strong><p>{row.reply}</p></div>}
   </article>;
 }
-function TestimonialCard({row}){
+export function TestimonialCard({row}){
   return <article className="about-testimonial"><Quote className="testimonial-quote" size={31}/><Stars rating={row.rating}/>{row.title&&<h3>{row.title}</h3>}<p className="review-copy">{row.description}</p><div className="testimonial-author">{row.photo?.src?<img className="review-avatar" src={row.photo.src} alt=""/>:<span className="review-avatar review-placeholder"><UserRound size={22}/></span>}<strong>{row.name}</strong></div></article>;
 }
 export function AboutPage(){

@@ -24,7 +24,7 @@ export const Post = model('Post', {
 export const Media = model('Media', { mime:String, data:{type:Buffer,select:false}, bytes:Number, owner:obj, name:String, alt:String, caption:String });
 export const Settings = model('Settings', {
   key:{type:String,unique:true}, categories:[String], collections:[String], taxBps:Number,
-  categoryMedia:[any], collectionMedia:[any], banners:[any], social:any, policies:any, zones:[any], cod:Boolean, coupons:[any], returnDays:Number
+  categoryMedia:[any], collectionMedia:[any], banners:[any], journalBanner:any, social:any, policies:any, zones:[any], cod:Boolean, coupons:[any], returnDays:Number
 });
 const orderSchema = new Schema({
   user:{type:obj,index:true}, email:String, requestId:String, fingerprint:String, address:any, lines:[any], amounts:any,

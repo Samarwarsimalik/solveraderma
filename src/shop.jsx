@@ -1,9 +1,14 @@
 import {uniqueFaqs} from '../shared/commerce.js';
-import React,{useState} from 'react';
+import {journalDefaults} from '../shared/journal.js';
+import React,{useEffect,useState} from 'react';
 import {usePageSEO} from './seo.jsx';
-import {ProductReviews} from './reviews';
+import {ProductReviews,TestimonialCard} from './reviews';
+import {HomeCarousel} from './home-carousel';
+import skincareFallback from './assets/skincare-fallback.png';
+import storyPhoto from './assets/skincare-story.png';
+import campaignPhoto from './assets/skincare-campaign.png';
 import {Link,useParams,useSearchParams} from 'react-router-dom';
-import {ArrowUpRight,Heart,ShoppingBag,Search,Truck,Headphones,ShieldCheck,Play,ChevronLeft,ChevronRight} from 'lucide-react';
+import {ArrowUpRight,Heart,ShoppingBag,Search,Truck,Headphones,ShieldCheck,Play,Pause,ChevronLeft,ChevronRight,Mail,MessageCircle,Camera,Users,ArrowRight,ImageIcon} from 'lucide-react';
 import {useStore} from './state';
 import {money} from './api';
 import {Empty,Field,Heading,Image,Load,Message,Rich,useLoad} from './ui';
@@ -24,10 +29,10 @@ export function Card({item,blog}){
   const inCart=cart.some(row=>row.product===item._id);
   const soldOut=!blog&&!(item.variants||[]).some(v=>v.stock>0);
   const stock=!blog?(item.variants||[]).reduce((sum,v)=>sum+Math.max(0,v.stock||0),0):0;
-  const variants=!blog&&(soldOut?item.variants:item.variants.filter(v=>v.stock>0));
+  const variants=!blog&&(soldOut?(item.variants||[]):(item.variants||[]).filter(v=>v.stock>0));
   const variant=!blog&&variants?.reduce((best,row)=>!best||row.price<best.price?row:best,null);
   return <article className={'card '+(blog?'blog-card':'product-card')}><Link to={(blog?'/journal/':'/shop/')+item.slug}>
-    <div className="card-photo"><Image image={photo} fallback={blog?'/images/journal.jpg':'/images/collection.jpg'}/>{!blog&&soldOut?<span className="sale-tag coming-soon">Coming soon</span>:!blog&&variant?.compare&&<span className="sale-tag">{Math.round((1-variant.price/variant.compare)*100)}% off</span>}</div>
+    <div className="card-photo">{photo?.src?<Image image={photo}/>:blog?<Image image={{src:storyPhoto,alt:"Skincare routine"}}/>:<div className="card-placeholder"><ImageIcon size={30}/><span>Image coming soon</span></div>}{!blog&&soldOut?<span className="sale-tag coming-soon">Coming soon</span>:!blog&&variant?.compare>variant?.price&&<span className="sale-tag">{Math.round((1-variant.price/variant.compare)*100)}% off</span>}</div>
     <div className="card-copy"><p className="label">{item.category}</p><h3>{item.title}</h3>
       {blog?<><p className="blog-date">{item.publishAt?new Date(item.publishAt).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Kolkata'}):''}</p><p>{plain(item.excerpt)}</p></>:variant&&<p className="card-price">{item.variants.length>1?'From ':''}{money(variant.price)} {variant.compare&&<del>{money(variant.compare)}</del>}</p>}
       {!blog&&<p className={'stock-label '+(soldOut?'out':'')}>{soldOut?'Out of stock':stock+' in stock'}</p>}{blog&&<span className="read-more">Read article <ArrowUpRight size={15}/></span>}
@@ -35,30 +40,77 @@ export function Card({item,blog}){
 }
 export function Cards({items,blog}){return items.length?<div className={'cards '+(blog?'blog-grid':'')}>{items.map(item=><Card key={item._id} item={item} blog={blog}/>)}</div>:
   <Empty>{blog?'No articles found.':'No products found.'}</Empty>;}
-const defaultCategory=['Lighting','Textiles','Tableware'],defaultCollection=['The everyday edit','Quiet essentials'];
-function TaxonomyTiles({collection=false,items=[]}){
-  const {config}=useStore(),names=[...new Set([...(collection?(config.collections||defaultCollection):(config.categories||defaultCategory)),...items.map(p=>collection?p.collection:p.category)].filter(Boolean))];
+function TaxonomyTiles({collection=false,items=[],slider=false,heading}){
+  const {config}=useStore(),names=[...new Set([...(collection?(config.collections||[]):(config.categories||[])),...items.map(p=>collection?p.collection:p.category)].filter(Boolean))];
   const media=collection?config.collectionMedia:config.categoryMedia;
-  return <div className={collection?'collection-tiles':'category-tiles'}>{names.map((name,i)=>{const detail=media?.find(row=>row.name===name);const product=items.find(row=>(collection?row.collection:row.category)===name);return <Link className="taxonomy-tile" key={name} to={'/shop?'+(collection?'collection':'category')+'='+encodeURIComponent(name)}>
-    <Image image={detail?.image||product?.images?.[0]} fallback={i%2?'/images/journal.jpg':'/images/collection.jpg'}/><div><h3>{name}</h3>{collection&&detail?.description&&<span className="taxonomy-description">{new DOMParser().parseFromString(detail.description,'text/html').body.textContent}</span>}<span>Explore <ArrowUpRight size={15}/></span></div></Link>;})}</div>;
+  const tiles=names.map((name,i)=>{const detail=media?.find(row=>row.name===name);const product=items.find(row=>(collection?row.collection:row.category)===name);return <Link className={'taxonomy-tile '+(collection?'home-collection-tile':'home-category-tile')} key={name} to={'/shop?'+(collection?'collection':'category')+'='+encodeURIComponent(name)}>
+    {slider?<div className="taxonomy-media"><Image image={detail?.image||detail?.banner||product?.images?.[0]} fallback={i%2?storyPhoto:skincareFallback}/></div>:<Image image={detail?.image||detail?.banner||product?.images?.[0]} fallback={i%2?storyPhoto:skincareFallback}/>}<div className="taxonomy-copy"><h3>{name}</h3>{collection&&detail?.description&&<span className="taxonomy-description">{plain(detail.description)}</span>}<span className="taxonomy-link">{collection?'Shop collection':'Explore'} <ArrowUpRight size={15}/></span></div></Link>;});
+  return names.length?(slider?<HomeCarousel heading={heading} columns={collection?2:4} label={collection?'collections':'categories'}>{tiles}</HomeCarousel>:<div className={collection?'collection-tiles':'category-tiles'}>{tiles}</div>):<>{heading}<Empty>No {collection?'collections':'categories'} available yet.</Empty></>;
 }
 export function TaxonomyPage({collection=false}){
   const products=useLoad('/products'),title=collection?'Explore our collections':'Shop by category';
   return <><p className="breadcrumb"><Link to="/">Home</Link> / {title}</p><Heading title={title}/><TaxonomyTiles collection={collection} items={products.data||[]}/></>;
 }
+const fallbackBanners=[
+  {title:'Make skincare a daily ritual.',description:'Discover skincare essentials and find the right additions to your everyday routine.',image:{src:campaignPhoto,alt:'Woman enjoying her skincare routine'},link:'/shop'},
+  {title:'Your routine starts here.',description:'Explore our product collections and find your everyday essentials.',image:{src:skincareFallback,alt:'Skincare essentials'},link:'/collections'}
+];
+function HomeHero({banners}){
+  const [wideImage,setWideImage]=useState('');
+  const [index,setIndex]=useState(0),[paused,setPaused]=useState(false),[hover,setHover]=useState(false),[focus,setFocus]=useState(false);
+  const [reduced,setReduced]=useState(()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  useEffect(()=>{const media=window.matchMedia('(prefers-reduced-motion: reduce)');const update=()=>setReduced(media.matches);media.addEventListener('change',update);return()=>media.removeEventListener('change',update);},[]);
+  useEffect(()=>{
+    if(paused||hover||focus||reduced||banners.length<2)return;
+    const timer=setInterval(()=>setIndex(i=>(i+1)%banners.length),6500);
+    return ()=>clearInterval(timer);
+  },[banners.length,paused,hover,focus,reduced]);
+  const active=index%banners.length,banner=banners[active];
+  const src=banner.image?.src||skincareFallback;
+  const editorial=(wideImage===src||src===campaignPhoto)&&(banner.title||'').length<=64&&plain(banner.description).length<=180;
+  const move=delta=>setIndex(i=>(i+delta+banners.length)%banners.length);
+  return <section className={'home-hero '+(banners===fallbackBanners?'home-hero-fallback':'')+(editorial?' home-hero-editorial':'')} aria-label="Homepage promotions" onMouseEnter={()=>setHover(true)} onMouseLeave={()=>setHover(false)} onFocusCapture={()=>setFocus(true)} onBlurCapture={e=>{if(!e.currentTarget.contains(e.relatedTarget))setFocus(false);}}>
+    <div className="home-hero-inner" key={active}>
+      <Link className="home-hero-image-link" to={banner.link||'/shop'} aria-label={banner.title||'Shop skincare'}><img className="home-hero-image" src={src} alt={banner.image?.alt||banner.title||''} fetchPriority="high" onLoad={e=>{const img=e.currentTarget;setWideImage(img.naturalWidth/img.naturalHeight>=2&&img.naturalWidth/img.naturalHeight<=3?src:'');}}/></Link>
+      {banners.length>1&&<div className="home-hero-arrows"><button type="button" onClick={()=>move(-1)} aria-label="Previous banner"><ChevronLeft size={24}/></button><button type="button" onClick={()=>move(1)} aria-label="Next banner"><ChevronRight size={24}/></button></div>}
+    </div>
+    <div className="home-hero-caption"><div className="home-hero-copy"><h1>{banner.title}</h1><Rich html={banner.description}/></div><Link className="button home-primary" to={banner.link||'/shop'}>Explore now <ArrowRight size={18}/></Link></div>
+    {banners.length>1&&<div className="home-hero-controls"><div className="home-hero-dots" aria-label="Choose banner">{banners.map((_,i)=><button type="button" key={i} aria-label={'Show banner '+(i+1)} aria-current={i===active?'true':undefined} onClick={()=>setIndex(i)}/>)}</div>{!reduced&&<button type="button" className="home-pause" onClick={()=>setPaused(p=>!p)} aria-label={paused?'Play banner slideshow':'Pause banner slideshow'}>{paused?<Play size={15}/>:<Pause size={15}/>}</button>}</div>}
+  </section>;
+}
+function HomeHeading({title,link,text}){
+  return <div className="home-section-heading"><h2>{title}</h2>{link&&<Link to={link}>{text} <ArrowUpRight size={17}/></Link>}</div>;
+}
+function HomeConnection(){
+  const {config,user}=useStore(),social=config.social||{};
+  const links=[['instagram','Instagram',Camera],['facebook','Facebook',Users],['youtube','YouTube',Play]].filter(([key])=>social[key]);
+  return <section className="home-connect">
+    <div className="home-connect-main"><span className="home-connect-icon"><Mail size={29} strokeWidth={1.5}/></span><div><h2>Stay connected</h2><p>Be the first to hear about new products, collections and skincare updates.</p></div></div>
+    <div className="home-connect-actions"><Link className="button home-primary" to={user?'/account/notifications':'/login'} state={user?undefined:{from:'/account/notifications'}}>{user?'Email preferences':'Sign in for updates'} <ArrowRight size={19}/></Link>
+      <div className="home-social-list" aria-label="Connect with SolveraDerma">{links.map(([key,label,Icon])=><a key={key} href={social[key]} target="_blank" rel="noreferrer" aria-label={label} title={label}><Icon size={21}/></a>)}{social.whatsapp&&<a href={'https://wa.me/'+social.whatsapp.replace(/\D/g,'')} target="_blank" rel="noreferrer" aria-label="WhatsApp" title="WhatsApp"><MessageCircle size={21}/></a>}{social.email&&<a href={'mailto:'+social.email} aria-label="Email us" title="Email us"><Mail size={21}/></a>}<Link to="/help" aria-label="Contact our team" title="Contact our team"><Headphones size={21}/></Link></div>
+    </div>
+  </section>;
+}
 export function Home(){
-  const products=useLoad('/products'),posts=useLoad('/posts'),{config}=useStore(),[index,setIndex]=useState(0);
-  const banners=config.banners?.length?config.banners:[{title:'Advance Skincare Solution',description:'Explore products for your everyday skincare routine.',image:{src:'/images/journal.jpg',alt:'Sunlit living space'},link:'/shop'},{title:'Find your skincare essentials.',description:'Explore our collections to build your personal routine.',image:{src:'/images/collection.jpg',alt:'Flowers in ceramic vases'},link:'/collections'}];
-  const banner=banners[index%banners.length];
-  return <>
-    <section className="hero new-hero"><div className="hero-copy"><p className="label">SolveraDerma</p><h1>{banner.title}</h1><Rich html={banner.description}/><Link className="button" to={banner.link||'/shop'}>Explore now <ArrowUpRight size={18}/></Link></div><Image image={banner.image}/>{banners.length>1&&<div className="banner-controls"><button onClick={()=>setIndex((index+banners.length-1)%banners.length)} aria-label="Previous banner"><ChevronLeft size={20}/></button><button onClick={()=>setIndex((index+1)%banners.length)} aria-label="Next banner"><ChevronRight size={20}/></button></div>}</section>
-    <div className="service-strip"><Link to="/shipping"><Truck size={22}/> Delivery information</Link><Link to="/help"><Headphones size={22}/> Customer support</Link><Link to="/returns"><ShieldCheck size={22}/> Returns &amp; refunds</Link></div>
-    <section className="section"><div className="section-head"><h2>Shop by category</h2><Link to="/categories">View categories <ArrowUpRight size={17}/></Link></div><TaxonomyTiles items={products.data||[]}/></section>
-    <section className="section"><div className="section-head"><h2>Explore our collections</h2><Link to="/collections">All collections <ArrowUpRight size={17}/></Link></div><TaxonomyTiles collection items={products.data||[]}/></section>
-    <section className="section"><div className="section-head"><h2>New arrivals</h2><Link to="/shop">Shop all <ArrowUpRight size={17}/></Link></div><Load record={products}>{data=><Cards items={data.slice(0,8)}/>}</Load></section>
-    <section className="story"><img src="/images/collection.jpg" alt="Ceramic vases with pink blossoms" loading="lazy"/><div><h2>SolveraDerma Journal</h2><p>Product guides and inspiration for your skincare routine.</p><Link className="button outline" to="/journal">Read the journal <ArrowUpRight size={16}/></Link></div></section>
-    <section className="section"><div className="section-head"><h2>Latest from the journal</h2><Link to="/journal">All articles <ArrowUpRight size={17}/></Link></div><Load record={posts}>{data=><Cards items={data.slice(0,3)} blog/>}</Load></section>
-  </>;
+  const products=useLoad('/products'),posts=useLoad('/posts'),about=useLoad('/about'),{config}=useStore();
+  const banners=config.banners?.length?config.banners:fallbackBanners;
+  const categoryHeading=<HomeHeading title="Shop by category" link="/categories" text="View all"/>;
+  const collectionHeading=<HomeHeading title="Explore our collections" link="/collections" text="View all"/>;
+  const productHeading=<HomeHeading title="New arrivals" link="/shop" text="Shop all"/>;
+  const blogHeading=<HomeHeading title="The skincare journal" link="/journal" text="All articles"/>;
+  return <div className="home-refresh">
+    <HomeHero banners={banners}/>
+    <div className="home-services"><Link to="/shipping"><Truck size={25} strokeWidth={1.5}/><div><strong>Shipping &amp; delivery</strong><span>Delivery information</span></div></Link><Link to="/help"><Headphones size={25} strokeWidth={1.5}/><div><strong>Customer support</strong><span>We're here to help</span></div></Link><Link to="/returns"><ShieldCheck size={25} strokeWidth={1.5}/><div><strong>Returns &amp; refunds</strong><span>View our policy</span></div></Link></div>
+    <div className="home-content">
+      <section className="home-section home-categories"><TaxonomyTiles items={products.data||[]} slider heading={categoryHeading}/></section>
+      <section className="home-section home-products"><Load record={products}>{data=>data.length?<HomeCarousel label="products" heading={productHeading}>{data.slice(0,8).map(item=><Card key={item._id} item={item}/>)}</HomeCarousel>:<>{productHeading}<Empty>No products available yet.</Empty></>}</Load></section>
+      <section className="home-section home-collections"><TaxonomyTiles collection items={products.data||[]} slider heading={collectionHeading}/></section>
+      <section className="home-story"><div className="home-story-visual"><img src={about.data?.page?.photo?.src||storyPhoto} alt={about.data?.page?.photo?.alt||'Daily skincare routine'} loading="lazy"/></div><div className="home-story-copy"><p className="home-eyebrow">About SolveraDerma</p><h2>Make time for your skin.</h2><p>Discover our story and find skincare essentials for your daily routine.</p><Link className="button home-primary" to="/about">Discover our story <ArrowUpRight size={17}/></Link></div></section>
+      {about.data?.testimonials?.length>0&&<section className="home-section home-testimonials"><HomeCarousel columns={3} label="testimonials" heading={<HomeHeading title="What our customers say" link="/about" text="About us"/>}>{about.data.testimonials.map(row=><TestimonialCard key={row._id} row={row}/>)}</HomeCarousel></section>}
+      <section className="home-section home-journal"><Load record={posts}>{data=>data.length===1?<>{blogHeading}<div className="home-journal-feature"><Card item={data[0]} blog/></div></>:data.length?<HomeCarousel label="articles" heading={blogHeading}>{data.map(item=><Card key={item._id} item={item} blog/>)}</HomeCarousel>:<>{blogHeading}<Empty>No articles available yet.</Empty></>}</Load></section>
+      <HomeConnection/>
+    </div>
+  </div>;
 }
 function Catalog({items,blog}){
   const [params,setParams]=useSearchParams();
@@ -79,11 +131,18 @@ function Catalog({items,blog}){
     {!blog&&<select aria-label="Sort" value={sort} onChange={e=>set('sort',e.target.value)}><option value="">Newest</option><option value="low">Price low to high</option><option value="high">Price high to low</option></select>}
   </div><Cards items={found} blog={blog}/></>;
 }
+export function JournalBanner({banner,preview=false}){
+  const title=banner?.title||journalDefaults.title, description=banner?.description||journalDefaults.description;
+  return <section className={'journal-banner editorial-banner'+(preview?' journal-banner-preview':'')} aria-label="Journal banner">
+    <div className="editorial-banner-copy">{preview?<h2>{title}</h2>:<h1>{title}</h1>}<p>{description}</p></div>
+    <div className="editorial-banner-image"><img src={banner?.image?.src||storyPhoto} alt={banner?.image?.src?(banner.image.alt||''):'Skincare essentials'} loading={preview?'lazy':'eager'}/></div>
+  </section>;
+}
 export function Shop({blog=false}){
   const record=useLoad(blog?'/posts':'/products'),[params]=useSearchParams(),{config}=useStore();
   const category=params.get('category'),collection=params.get('collection'),name=category||collection;
   const detail=(category?config.categoryMedia:config.collectionMedia)?.find(row=>row.name===name);
-  return <><p className="breadcrumb"><Link to="/">Home</Link> / {blog?'Journal':name||'Shop'}</p>{blog?<div className="journal-banner"><div><h1>The Journal</h1><p>Explore product guides and everyday skincare inspiration.</p></div><img src="/images/journal.jpg" alt="Living room"/></div>:name?<div className="taxonomy-banner"><div><h1>{name}</h1><Rich html={detail?.description||'Discover pieces from this selection.'}/></div><Image image={detail?.banner||detail?.image} /></div>:<Heading title="Shop all"/>}<Load record={record}>{items=><Catalog items={items} blog={blog}/>}</Load></>;
+  return <><p className="breadcrumb"><Link to="/">Home</Link> / {blog?'Journal':name||'Shop'}</p>{blog?<JournalBanner banner={config.journalBanner}/>:name?<div className="taxonomy-banner"><div><h1>{name}</h1><Rich html={detail?.description||'Explore products in this selection.'}/></div><Image image={detail?.banner||detail?.image} fallback={skincareFallback}/></div>:<Heading title="Shop all"/>}<Load record={record}>{items=><Catalog items={items} blog={blog}/>}</Load></>;
 }
 export function ProductView({item,preview=false}){
   const {cart,add,ready}=useStore();
@@ -94,7 +153,7 @@ export function ProductView({item,preview=false}){
   const [quantity,setQuantity]=useState(1),[message,setMessage]=useState({});
   const variant=item.variants.find(v=>v.id===key),inCart=cart.some(row=>row.product===item._id);
   return <>
-    <section className="product-layout"><div className="gallery">{active?.kind==="video"?<video key={active.src} src={active.src} controls preload="metadata" className="gallery-video"/>:<Image image={active}/>}
+    <section className="product-layout"><div className="gallery">{active?.kind==="video"?<video key={active.src} src={active.src} controls preload="metadata" className="gallery-video"/>:<Image image={active} fallback={skincareFallback}/>}
       {gallery.length>1&&<div className="thumbnails">{gallery.map((photo,index)=><button type="button" key={index} aria-label={photo.alt||'Product image '+(index+1)} aria-pressed={index===position} onClick={()=>setPosition(index)}>{photo.kind==="video"?<span className="video-thumb"><Play size={24}/></span>:<Image image={photo}/>}</button>)}</div>}
     </div><div>
       <p className="label">{item.category}{item.collection?' · '+item.collection:''}</p><h1>{item.title}</h1><Rich html={item.summary}/>

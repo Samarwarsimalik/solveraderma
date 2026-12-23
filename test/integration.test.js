@@ -82,6 +82,13 @@ test('replica-set store: editor, COD, Razorpay webhook, inventory, roles, invoic
     await ask('/api/admin/products','GET',undefined,buyer,403);
     const photo=(await ask('/api/admin/media','POST',png,admin,201)).data;
     assert.deepEqual((await ask(photo.src)).data,png);
+    const listed=(await ask('/api/admin/media','GET',undefined,admin)).data;
+    assert(listed.some(row=>row.src===photo.src&&!Object.hasOwn(row,'data')));
+    const disposable=(await ask('/api/admin/media','POST',png,admin,201)).data;
+    await ask('/api/admin/media/'+disposable.id,'DELETE',undefined,buyer,403);
+    await ask('/api/admin/media/'+disposable.id,'DELETE',undefined,admin);
+    assert.equal((await fetch(origin+disposable.src)).status,404);
+    assert(!(await ask('/api/admin/media','GET',undefined,admin)).data.some(row=>row.src===disposable.src));
     const image={src:photo.src,alt:'A lantern'};
     const editorHtml=`<h2>Why this lantern</h2><table><tbody><tr><td>Brass</td></tr></tbody></table><img src="${photo.src}" alt="Lantern" width="380" data-caption="Brass lantern">`;
     const validated=(await ask('/api/admin/html/validate','POST',{html:editorHtml+'<script>bad()</script>'},admin)).data.html;
@@ -89,6 +96,8 @@ test('replica-set store: editor, COD, Razorpay webhook, inventory, roles, invoic
     const product=(await ask('/api/admin/products','POST',{title:'Test lantern',slug:'test-lantern',status:'active',category:'Lighting',body:validated,
       images:[image],variants:[{id:'brass',label:'Brass',sku:'T-LAMP',price:50000,compare:60000,stock:3}]},admin,201)).data;
     assert.equal((await ask('/api/products/test-lantern')).data.body,validated);
+    await ask('/api/admin/media/'+photo.id,'DELETE',undefined,admin,409);
+
     const projected=(await ask('/api/checkout/reverse','POST',{lat:19.076,lng:72.8777},buyer)).data;
     assert.equal(projected.street,'Marine Road');
     const shipping={name:'Test Customer',house:'16',street:'Marine Road',city:'Mumbai',region:'Maharashtra',postal:'400001',phone:'+919999999999'};

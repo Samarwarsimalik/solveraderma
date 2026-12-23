@@ -5,7 +5,7 @@ import {uniqueFaqs} from '../shared/commerce.js';
 import express from 'express';
 import {calendarWindow,seriesForDays,settingsSections} from './admin-metrics.js';
 import { randomUUID } from 'node:crypto';
-import { Audit,Draft,Media,Order,Post,Product,Settings,User,Inquiry,Outbox,defaults,getSettings,postPublic,productPublic } from './models.js';
+import { Audit,Draft,Media,Order,Post,Product,Settings,User,Inquiry,Outbox,About,Testimonial,Review,defaults,getSettings,postPublic,productPublic } from './models.js';
 import { env,fail,id,image,images,integer,list,optional,rate,richHtml,readRich,richPlain,seo,slug,text,txn,safeHttps,email } from './core.js';
 import { permit,signed,current } from './accounts.js';
 
@@ -53,6 +53,12 @@ function deliveryDays(row){
   const min=integer(row.deliveryMinDays,'Earliest delivery days',0,90),max=integer(row.deliveryMaxDays,'Latest delivery days',min,90);
   return {deliveryMinDays:min,deliveryMaxDays:max};
 }
+// Optional so older settings documents and clients remain compatible.
+export function journalBannerEntry(value){
+  if(value==null)return {title:'',description:'',image:null};
+  if(typeof value!=='object'||Array.isArray(value))fail(400,'Invalid journal banner.');
+  return {title:optional(value.title,'Journal headline',100),description:optional(value.description,'Journal description',500),image:image(value.image)};
+}
 function settings(input) {
   const categories=list(input.categories??[],'categories',80).map(value=>text(value,'Category',80));
   const collections=list(input.collections??[],'collections',80).map(value=>text(value,'Collection',80));
@@ -77,8 +83,35 @@ function settings(input) {
   const banners=list(input.banners??[],'banners',8).map(row=>({image:image(row.image,true),title:text(row.title,'Banner title',100),description:richHtml(row.description),link:optional(row.link,'Banner link',500)})).map(row=>{if(row.link&&!/^\/(?![\/\\])[^\\]*$/.test(row.link))fail(400,'Banner link must be an internal path.');return row;});
   const policies={};for(const key of ['terms','privacy','shipping','returns','help','faq'])policies[key]=richHtml(input.policies?.[key]);
   policies.faqItems=uniqueFaqs(list(input.policies?.faqItems??[],'FAQs',40).map(row=>({question:text(row.question,'Question',180),answer:richHtml(row.answer)})));
-  return {categoryMedia:taxonomy(input.categoryMedia,categories),collectionMedia:taxonomy(input.collectionMedia,collections),banners,social,policies,categories:[...new Set(categories)],collections:[...new Set(collections)],zones,coupons,taxBps:integer(input.taxBps,'Tax basis points',0,10000),
+  return {categoryMedia:taxonomy(input.categoryMedia,categories),collectionMedia:taxonomy(input.collectionMedia,collections),banners,...(Object.hasOwn(input,'journalBanner')?{journalBanner:journalBannerEntry(input.journalBanner)}:{}),social,policies,categories:[...new Set(categories)],collections:[...new Set(collections)],zones,coupons,taxBps:integer(input.taxBps,'Tax basis points',0,10000),
     returnDays:integer(input.returnDays,'Return days',1,365),cod:input.cod===true};
+}
+export const MEDIA_PAGE_SIZE=60;
+const libraryImageFilter={owner:null,mime:/^image\//};
+export function mediaMetadata(row){
+  const key=String(row._id||row.id);
+  return {_id:key,id:key,src:'/media/'+key,name:row.name||'Image',mime:row.mime||'',bytes:row.bytes||0,alt:row.alt||'',caption:row.caption||'',createdAt:row.createdAt,updatedAt:row.updatedAt};
+}
+export function mediaReferenceChecks(mediaId){
+  const key=String(id(mediaId));
+  // Match references inside HTML as well as URL fields; do not match longer hex IDs.
+  const ref=new RegExp('/media/'+key+'(?![a-f0-9])','i');
+  const query=(fields,extra={})=>({...extra,$or:fields.map(field=>({[field]:ref}))});
+  const productFields=['images.src','videos.src','summary','body','features','specs.value','faqs.answer','seo.social.src'];
+  const postFields=['featured.src','excerpt','body','seo.social.src'];
+  const settingsFields=['banners.image.src','banners.description','journalBanner.image.src','categoryMedia.image.src','categoryMedia.banner.src','categoryMedia.description','collectionMedia.image.src','collectionMedia.banner.src','collectionMedia.description','policies.terms','policies.privacy','policies.shipping','policies.returns','policies.help','policies.faq','policies.faqItems.answer'];
+  return [
+    {model:Product,label:'a product',query:query(productFields)},
+    {model:Post,label:'a journal article',query:query(postFields)},
+    {model:Settings,label:'store settings or banners',query:query(settingsFields)},
+    {model:About,label:'the About Us page',query:query(['photo.src','story','mission','vision','values'])},
+    {model:Testimonial,label:'a testimonial',query:query(['photo.src','description'])},
+    {model:Review,label:'a review',query:query(['photos','avatarPath'])},
+    {model:User,label:'a customer profile',query:query(['avatar'])},
+    {model:Order,label:'an existing order or invoice',query:query(['lines.image.src'])},
+    {model:Draft,label:'an editor draft',query:query([...new Set([...productFields,...postFields])].map(field=>'value.'+field),{expires:{$gt:new Date()}})},
+    {model:Outbox,label:'a queued email',query:query(['data.image.src','data.lines.image.src'],{sentAt:null,failed:{$ne:true}})}
+  ];
 }
 function imageMagic(bytes,mime) {
   return Buffer.isBuffer(bytes)&&(
@@ -159,7 +192,7 @@ export function catalog(app){
   });
   app.get('/api/config',async(req,res)=>{
     const cfg=await getSettings();
-    res.json({collections:cfg.collections,categories:cfg.categories,categoryMedia:(cfg.categoryMedia||[]).map(r=>({...r,description:readRich(r.description)})),collectionMedia:(cfg.collectionMedia||[]).map(r=>({...r,description:readRich(r.description)})),banners:(cfg.banners||[]).map(r=>({...r,description:readRich(r.description)})),social:cfg.social||{},policies:publicPolicies(cfg.policies),returnDays:cfg.returnDays,razorpay:Boolean(env.RAZORPAY_KEY_ID&&env.RAZORPAY_KEY_SECRET),google:Boolean(env.GOOGLE_CLIENT_ID&&env.GOOGLE_CLIENT_SECRET),online:Boolean(env.RAZORPAY_KEY_ID&&env.RAZORPAY_KEY_SECRET),phoneAuth:smsEnabled(),codRefundAvailable:refundStorageEnabled(),codPayoutAvailable:codPayoutEnabled(),cod:cfg.cod,
+    res.json({collections:cfg.collections,categories:cfg.categories,categoryMedia:(cfg.categoryMedia||[]).map(r=>({...r,description:readRich(r.description)})),collectionMedia:(cfg.collectionMedia||[]).map(r=>({...r,description:readRich(r.description)})),banners:(cfg.banners||[]).map(r=>({...r,description:readRich(r.description)})),journalBanner:cfg.journalBanner||null,social:cfg.social||{},policies:publicPolicies(cfg.policies),returnDays:cfg.returnDays,razorpay:Boolean(env.RAZORPAY_KEY_ID&&env.RAZORPAY_KEY_SECRET),google:Boolean(env.GOOGLE_CLIENT_ID&&env.GOOGLE_CLIENT_SECRET),online:Boolean(env.RAZORPAY_KEY_ID&&env.RAZORPAY_KEY_SECRET),phoneAuth:smsEnabled(),codRefundAvailable:refundStorageEnabled(),codPayoutAvailable:codPayoutEnabled(),cod:cfg.cod,
       map:{tile:env.MAP_TILE_URL||'https://tile.openstreetmap.org/{z}/{x}/{y}.png',attribution:env.MAP_TILE_ATTRIBUTION||'© OpenStreetMap contributors',reverse:Boolean(env.REVERSE_GEOCODE_URL)}});
   });
   app.post('/api/checkout/reverse',signed,async(req,res)=>{
@@ -187,8 +220,12 @@ export function catalog(app){
   });
   app.post('/api/admin/html/validate',signed,content,(req,res)=>res.json({html:richHtml(req.body?.html)}));
   app.get('/api/admin/media',signed,content,async(req,res)=>{
-    const rows=await Media.find({owner:null,mime:/^image\//}).sort({createdAt:-1}).limit(200).lean();
-    res.json(rows.map(row=>({...row,src:'/media/'+row._id})));
+    const before=req.query.before===undefined?null:id(req.query.before);
+    // _id already has an index. Do not sort full binary images by an unindexed field.
+    // Explicit projection keeps image/Buffer data out of the list response.
+    const rows=await Media.find({...libraryImageFilter,...(before?{_id:{$lt:before}}:{})})
+      .select('name mime bytes alt caption createdAt updatedAt').sort({_id:-1}).limit(MEDIA_PAGE_SIZE).lean();
+    res.json(rows.map(mediaMetadata));
   });
   app.post('/api/admin/media',signed,content,express.raw({type:['image/png','image/jpeg','image/webp'],limit:'5mb'}),async(req,res)=>{
     const mime=req.get('content-type'),data=req.body;
@@ -203,9 +240,24 @@ export function catalog(app){
     res.status(201).json({src:'/media/'+item._id,alt:''});
   });
   app.patch('/api/admin/media/:id',signed,content,async(req,res)=>{
-    const item=await Media.findOneAndUpdate({_id:id(req.params.id),owner:null},{alt:optional(req.body?.alt,'Alt text',180),caption:optional(req.body?.caption,'Caption',250)},{returnDocument:'after'});
+    const item=await Media.findOneAndUpdate({_id:id(req.params.id),...libraryImageFilter},{alt:optional(req.body?.alt,'Alt text',180),caption:optional(req.body?.caption,'Caption',250)},{returnDocument:'after'}).select('name mime bytes alt caption createdAt updatedAt').lean();
     if(!item)fail(404,'Image not found.');
-    res.json({...item.toObject(),src:'/media/'+item._id});
+    res.json(mediaMetadata(item));
+  });
+  app.delete('/api/admin/media/:id',signed,admin,async(req,res)=>{
+    const mediaId=id(req.params.id),filter={_id:mediaId,...libraryImageFilter};
+    await txn(async session=>{
+      const item=await Media.findOne(filter,'_id name').session(session).lean();
+      if(!item)fail(404,'Image not found.');
+      for(const check of mediaReferenceChecks(String(mediaId))){
+        const used=await check.model.collection.findOne(check.query,{projection:{_id:1},session});
+        if(used)fail(409,'Image is used in '+check.label+'. Remove or replace the reference before deleting.');
+      }
+      const deleted=await Media.deleteOne(filter,{session});
+      if(!deleted.deletedCount)fail(404,'Image not found.');
+      await Audit.create([{actor:req.user._id,type:'media_deleted',entity:mediaId,detail:{name:item.name||'Image'}}],{session});
+    });
+    res.json({ok:true});
   });
 
   app.get('/api/admin/drafts/:key',signed,content,async(req,res)=>{

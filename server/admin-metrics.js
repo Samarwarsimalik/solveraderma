@@ -16,6 +16,7 @@ export const settingsSections={
   tax:['taxBps'],
   delivery:['zones','cod','returnDays'],
   banners:['banners'],
+  'journal-banner':['journalBanner'],
   social:['social'],
   policies:['policies']
 };

@@ -23,7 +23,18 @@ export function MediaPicker({onPick,onClose,multiple=false}){
   const [library,setLibrary]=useState(null),[progress,setProgress]=useState(null),[message,setMessage]=useState({});
   const [selection,setSelection]=useState([]);
   const [editing,setEditing]=useState(null);
-  useEffect(()=>{request('/admin/media').then(setLibrary).catch(e=>setMessage({error:e.message}));},[]);
+  const [loading,setLoading]=useState(true),[hasMore,setHasMore]=useState(false);
+  async function loadPage(older=false){
+    setLoading(true);setMessage({});
+    try{
+      const last=older?library?.at(-1):null;
+      const rows=await request('/admin/media'+(last?'?before='+encodeURIComponent(last._id||last.id):''));
+      setLibrary(old=>older?[...(old||[]),...rows.filter(row=>!old?.some(item=>item.src===row.src))]:rows);
+      setHasMore(rows.length===60);
+    }catch(e){setMessage({error:e.message});}
+    finally{setLoading(false);}
+  }
+  useEffect(()=>{loadPage();},[]);
   async function upload(event){
     const files=[...event.target.files];event.target.value='';
     if(!files.length)return;
@@ -49,15 +60,16 @@ export function MediaPicker({onPick,onClose,multiple=false}){
   }
   return <div className="overlay"><section className="panel modal" role="dialog" aria-modal="true" aria-label="Media library">
     <header className="row"><h2>Media library</h2><button type="button" className="outline" disabled={progress!=null} onClick={onClose}>Close</button></header>
-    <Field label="Upload JPG, PNG or WebP"><input type="file" accept="image/jpeg,image/png,image/webp" multiple={multiple} disabled={progress!=null} onChange={upload}/></Field>
+    <Field label="Upload JPG, PNG or WebP"><input type="file" accept="image/jpeg,image/png,image/webp" multiple={multiple} disabled={progress!=null||loading} onChange={upload}/></Field>
     {progress!=null&&<label>Uploading {progress}% <progress max={100} value={progress}/></label>}
     <Message {...message}/>
-    {!library?<p>Loading images…</p>:<div className="media-grid">{library.map(item=>{
+    {!library?(loading?<p>Loading images…</p>:<button type="button" className="outline" onClick={()=>loadPage()}>Retry loading images</button>):<div className="media-grid">{library.map(item=>{
       const active=selection.some(row=>row.src===item.src);
       return <div key={item.src}><button type="button" className="media-choice" aria-pressed={active} onClick={()=>
         setSelection(old=>active?old.filter(row=>row.src!==item.src):multiple?[...old,item]:[item])}><Image image={item}/><small>{item.name}</small></button>
         <button type="button" className="text" onClick={()=>setEditing({...item})}>Image details</button></div>;
     })}</div>}
+    {library&&hasMore&&<button type="button" className="outline" disabled={loading||progress!=null} onClick={()=>loadPage(true)}>{loading?'Loading…':'Load more images'}</button>}
     {editing&&<div className="panel">
       <Field label="Library alt text" value={editing.alt||''} maxLength={180} onChange={e=>setEditing({...editing,alt:e.target.value})}/>
       <Field label="Caption" value={editing.caption||''} maxLength={250} onChange={e=>setEditing({...editing,caption:e.target.value})}/>

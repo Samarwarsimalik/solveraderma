@@ -10,7 +10,7 @@ export default function AdminRoutes(){
     <Route path="posts" element={<ContentList blog/>}/><Route path="posts/:id" element={<ContentEditor blog/>}/>
     <Route path="orders" element={<AdminOrders/>}/><Route path="orders/:id" element={<AdminOrder/>}/>
     <Route path="media" element={<LibraryPage/>}/><Route path="settings" element={<SettingsPage/>}/>
-    {['categories','collections','coupons','tax','delivery','banners','social','policies'].map(section=><Route key={section} path={section} element={<SettingsPage section={section}/>}/>)}
+    {['categories','collections','coupons','tax','delivery','banners','journal-banner','social','policies'].map(section=><Route key={section} path={section} element={<SettingsPage section={section}/>}/>)}
     <Route path="users" element={<People/>}/><Route path="inquiries" element={<Inquiries/>}/><Route path="activity" element={<Activity/>}/>
     <Route path="*" element={<Empty>Workspace page not found.</Empty>}/>
   </Routes></AdminLayout>;
