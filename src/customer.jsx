@@ -1,22 +1,26 @@
 import {BrandLogo} from './brand';
 import React,{useEffect,useRef,useState} from 'react';
 import {paymentChoices,paymentLabel,gatewayLabel,paymentReference} from '../shared/commerce.js';
-import {Link,NavLink,useLocation,useNavigate,useParams} from 'react-router-dom';
+import {Link,NavLink,Navigate,useLocation,useNavigate,useParams} from 'react-router-dom';
 import {CreditCard,Smartphone,Mail,MapPin,Truck,UserRound,Heart,Bell,Headphones,LogOut,Camera,LockKeyhole} from 'lucide-react';
 import {request,money,nice} from './api';
 import {useStore} from './state';
 import {AddressForm,emptyAddress} from './location';
+import {newAddress,initialAddress} from '../shared/address.js';
 import {AccountRequired,Empty,Field,Heading,Image,Load,Message,useLoad} from './ui';
 import {Cards} from './shop';
 
-export function Auth(){
+export function Auth({register=false}){
   const {hydrate,user,config,ready}=useStore(),location=useLocation(),navigate=useNavigate();
-  const [mode,setMode]=useState('login'),[emailMode,setEmailMode]=useState('login'),[codeStep,setCodeStep]=useState(false),[email,setEmail]=useState(''),[phone,setPhone]=useState(''),[message,setMessage]=useState({}),[busy,setBusy]=useState(false);
-  const googleResult=new URLSearchParams(location.search).get('google');
+  const [mode,setMode]=useState(register?'register':'login'),[emailMode,setEmailMode]=useState(register?'register':'login'),[codeStep,setCodeStep]=useState(false),[email,setEmail]=useState(''),[phone,setPhone]=useState(''),[message,setMessage]=useState({}),[busy,setBusy]=useState(false);
+  const params=new URLSearchParams(location.search);
+  const from=params.get('next')==='checkout'?'/checkout':location.state?.from;
+  const destination=typeof from==='string'&&/^\/(?!\/)[^\\]*$/.test(from)?from:'/account';
+  const googleResult=params.get('google');
   const googleError=googleResult==='connect'?'This email already has an account. Sign in normally, then connect Google in My details.':googleResult==='cancelled'?'Google sign-in was cancelled.':googleResult==='failed'?'Google sign-in could not be completed. Please try again.':'';
   async function startGoogle(){
     setBusy(true);setMessage({});
-    try{const result=await request('/auth/google/start','POST',{returnTo:location.state?.from});window.location.assign(result.url);}
+    try{const result=await request('/auth/google/start','POST',{returnTo:destination});window.location.assign(result.url);}
     catch(error){setMessage({error:error.message});setBusy(false);}
   }
   function choose(next){if(next==='login'||next==='register')setEmailMode(next);setMode(next);setCodeStep(false);setMessage({});}
@@ -26,12 +30,11 @@ export function Auth(){
     try{
       if(mode==='phone'){
         if(!codeStep){const result=await request('/auth/phone/start','POST',{...input,phone});setCodeStep(true);setMessage({note:result.demoCode?'Development code: '+result.demoCode:'Enter the SMS code sent to your phone.'});}
-        else{const profile=await request('/auth/phone/verify','POST',{...input,phone});await hydrate(profile,true);const from=location.state?.from;navigate(typeof from==='string'&&/^\/(?!\/)[^\\]*$/.test(from)?from:'/account',{replace:true});}
+        else{const profile=await request('/auth/phone/verify','POST',{...input,phone});await hydrate(profile,true);navigate(destination,{replace:true});}
       }else if(mode==='login'||(mode==='register'&&codeStep)){
         const profile=await request(mode==='login'?'/auth/login':'/auth/verify','POST',{...input,email});
         await hydrate(profile,true);
-        const from=location.state?.from;
-        navigate(typeof from==='string'&&/^\/(?!\/)[^\\]*$/.test(from)?from:'/account',{replace:true});
+        navigate(destination,{replace:true});
       }else if(mode==='reset'&&codeStep){
         await request('/auth/reset/confirm','POST',{...input,email});
         choose('login');setMessage({note:'Password updated. Sign in with your new password.'});
@@ -43,8 +46,9 @@ export function Auth(){
     finally{setBusy(false);}
   }
   if(!ready)return <p>Loading account…</p>;
-  if(user)return <Empty><Link to="/account">Open your account</Link></Empty>;
+  if(user&&!busy)return destination==='/checkout'?<Navigate to={destination} replace/>:<Empty><Link to="/account">Open your account</Link></Empty>;
   return <div className="auth panel"><Heading title={mode==='login'?'Sign in':mode==='register'?'Create an account':mode==='phone'?(emailMode==='register'?'Create an account':'Sign in'):'Reset password'}/>
+    {destination==='/checkout'&&<p className="muted">Create an account or sign in to continue with your shopping bag.</p>}
     <Message error={message.error||googleError} note={message.note}/>
     {!codeStep&&mode!=='reset'&&<div className="auth-methods">
       <div className="auth-method-grid" role="group" aria-label="Choose authentication method">
@@ -75,7 +79,7 @@ export function Wishlist(){
   return <><Heading title="Wishlist"/>{!ready?<p>Loading…</p>:<>{!user&&<p className="muted">Saved on this device. <Link to="/login" state={{from:'/wishlist'}}>Sign in</Link> to sync your wishlist.</p>}{savedIds.length?<Load record={record}>{items=><Cards items={items}/>}</Load>:<Empty>Your wishlist is empty. <Link to="/shop">Discover products</Link></Empty>}</>}</>;
 }
 function CartContents({items}){
-  const {cart,updateCart}=useStore();
+  const {cart,updateCart,user,ready}=useStore();
   const product=new Map(items.map(item=>[item._id,item]));
   const lines=cart.map(line=>({...line,item:product.get(line.product),option:product.get(line.product)?.variants.find(row=>row.id===line.variant)}));
   const total=lines.reduce((sum,row)=>sum+(row.option?.price||0)*row.quantity,0);
@@ -94,7 +98,7 @@ function CartContents({items}){
     </div>)}
   </section><section className="panel"><h2>Estimated subtotal</h2><p className="price">{money(total)}</p>
     <p className="muted">Delivery and tax are calculated for your confirmed address.</p>
-    {lines.every(row=>row.option&&row.quantity<=row.option.stock)?<Link to="/checkout" className="button cart-add">Continue to checkout</Link>:<p className="notice error">Please remove unavailable items or update the quantity.</p>}
+    {lines.every(row=>row.option&&row.quantity<=row.option.stock)?<Link to={ready&&!user?'/register?next=checkout':'/checkout'} className="button cart-add">{ready&&!user?'Register to checkout':'Continue to checkout'}</Link>:<p className="notice error">Please remove unavailable items or update the quantity.</p>}
   </section></div>;
 }
 export function Cart(){const {cart}=useStore();const ids=[...new Set(cart.map(row=>row.product))].sort().join(',');const record=useLoad(ids?'/products?ids='+encodeURIComponent(ids):null);return <><Heading title="Shopping bag"/>{ids?<Load record={record}>{items=><CartContents items={items}/>}</Load>:<CartContents items={[]}/>}</>;}
@@ -105,11 +109,21 @@ export function Breakdown({amounts}){
   </dl>;
 }
 export function Checkout(){
-  const {user,ready,cart,config,updateCart,flush}=useStore(),navigate=useNavigate();
-  const [address,setAddress]=useState(emptyAddress),[coupon,setCoupon]=useState(''),[quote,setQuote]=useState(null),
+  const {user,ready,cart}=useStore();
+  if(!ready)return <p>Loading checkout…</p>;
+  if(!user)return <Navigate to="/register?next=checkout" replace/>;
+  if(!cart.length)return <Empty>Your bag is empty. <Link to="/shop">Browse the shop</Link></Empty>;
+  return <SignedCheckout key={user.id}/>;
+}
+function SignedCheckout(){
+  const {user,setUser,cart,config,updateCart,flush}=useStore(),navigate=useNavigate();
+  const saved=user.addresses||[],initial=initialAddress(user);
+  const [savedId,setSavedId]=useState(initial.id);
+  const [address,setAddress]=useState(initial.value),[coupon,setCoupon]=useState(''),[quote,setQuote]=useState(null),
     [choice,setChoice]=useState(''),[otp,setOtp]=useState(false),[demo,setDemo]=useState(''),[code,setCode]=useState(''),
-    [saveAddress,setSaveAddress]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState({});
+    [saveAddress,setSaveAddress]=useState(initial.save),[busy,setBusy]=useState(false),[message,setMessage]=useState({});
   const addressForm=useRef(null);
+  const [locationBusy,setLocationBusy]=useState(false);
   const catalogIds=[...new Set(cart.map(row=>row.product))].sort().join(',');
   const catalog=useLoad(catalogIds?'/products?ids='+encodeURIComponent(catalogIds):null);
   const previewLines=cart.map(line=>{const product=catalog.data?.find(p=>p._id===line.product),variant=product?.variants.find(v=>v.id===line.variant);return {...line,image:product?.images?.[0],title:product?.title,option:variant?.label,price:variant?.price};});
@@ -125,9 +139,14 @@ export function Checkout(){
   function clear(){setQuote(null);setOtp(false);setDemo('');setCode('');setMessage({});}
   useEffect(()=>{clear();},[cartIdentity]);
   function setLocation(value){setAddress(value);clear();}
+  function chooseAddress(id){
+    setSavedId(id);setSaveAddress(!id);
+    const entry=saved.find(a=>a.id===id);
+    setLocation(entry?{...emptyAddress,...entry}:newAddress(user));
+  }
   const payload=()=>({items:cart,address,coupon});
   async function calculate(event){
-    event?.preventDefault();setBusy(true);setMessage({});
+    event?.preventDefault();if(locationBusy)return;setBusy(true);setMessage({});
     try{
       await flush();const priced=await request('/checkout/quote','POST',payload());
       setQuote(priced);setChoice(activeChoice||priced.paymentOptions?.find(o=>o.enabled)?.id||'');setOtp(false);setCode('');setDemo('');
@@ -141,6 +160,7 @@ export function Checkout(){
   }
   async function place(event){
     event.preventDefault();
+    if(locationBusy)return;
     if(!quote){
       if(!addressForm.current?.reportValidity()){setMessage({error:'Please complete your delivery address before making payment.'});return;}
       await calculate();return;
@@ -152,6 +172,7 @@ export function Checkout(){
       const tokenKey='hh-checkout:'+user.id+':'+activeChoice+':'+quote.fingerprint;
       const requestId=sessionStorage.getItem(tokenKey)||crypto.randomUUID();sessionStorage.setItem(tokenKey,requestId);
       const result=await request('/orders','POST',{...payload(),requestId,fingerprint:quote.fingerprint,method,paymentChoice:activeChoice,code,saveAddress});
+      if(Array.isArray(result.addresses))setUser(old=>old?.id===user.id?{...old,addresses:result.addresses}:old);
       updateCart([],false);sessionStorage.removeItem(tokenKey);
       if(result.url)location.assign(result.url);
       else navigate('/account/orders/'+result.order._id,{replace:true});
@@ -159,9 +180,6 @@ export function Checkout(){
       if(error.status===409){setQuote(null);setOtp(false);}
       setMessage({error:error.message});}finally{setBusy(false);}
   }
-  if(!ready)return <p>Loading checkout…</p>;
-  if(!user)return <Empty><Link className="button" to="/login" state={{from:'/checkout'}}>Sign in to place your order</Link></Empty>;
-  if(!cart.length)return <Empty>Your bag is empty. <Link to="/shop">Browse the shop</Link></Empty>;
   return <><Heading title="Checkout"/><div className="columns checkout-columns">
     <section className="panel sticky checkout-payment"><div className="checkout-block-title"><h2>Order summary</h2><span>{cart.reduce((sum,line)=>sum+line.quantity,0)} items</span></div>
       <div className="checkout-summary-lines">{summaryLines.map(line=><div className="checkout-summary-line" key={line.product+':'+line.variant}><Image image={line.image}/><div><strong>{line.title||'Loading product…'}</strong><small>{line.option||''} · Qty {line.quantity}</small></div>{Number.isFinite(line.price)&&<strong>{money(line.price*line.quantity)}</strong>}</div>)}</div>
@@ -185,18 +203,18 @@ export function Checkout(){
           {method==='razorpay'&&<p className="muted">Payment options and available offers open after you select Pay Now. On a supported phone, select your UPI app in Razorpay; on desktop, scan the QR code.</p>}
           <Message {...message}/>
           {quote&&chosen&&!chosen.enabled&&<p role="alert" className="notice error">This payment method is unavailable for your address. Please select another option.</p>}
-          <button className="checkout-pay-button" disabled={Boolean(quote&&(!selected||(method==='cod'&&needsCode&&(!otp||code.length!==6))))}>{method==='cod'?'Confirm COD order':quote?'Pay Now · '+money(quote.amounts.total):'Pay Now'}</button>
+          <button className="checkout-pay-button" disabled={locationBusy||Boolean(quote&&(!selected||(method==='cod'&&needsCode&&(!otp||code.length!==6))))}>{method==='cod'?'Confirm COD order':quote?'Pay Now · '+money(quote.amounts.total):'Pay Now'}</button>
         </fieldset></form>
     </section>
     <section className="panel checkout-address"><div className="checkout-block-title"><h2>Delivery address</h2><span><MapPin size={15}/> India</span></div>
-      {Boolean(user.addresses.length)&&<Field label="Saved address"><select defaultValue="" onChange={e=>setLocation(user.addresses.find(a=>a.id===e.target.value)||emptyAddress)}>
-        <option value="">Enter a new address</option>{user.addresses.map(a=><option key={a.id} value={a.id}>{a.label} · {a.postal}</option>)}
+      {Boolean(saved.length)&&<Field label="Saved address"><select value={savedId} disabled={busy||locationBusy} onChange={e=>chooseAddress(e.target.value)}>
+        <option value="">Enter a new address</option>{saved.map(a=><option key={a.id} value={a.id}>{a.label} · {a.city} · {a.postal}</option>)}
       </select></Field>}
       <form ref={addressForm} onSubmit={calculate}><fieldset disabled={busy}>
-        <AddressForm value={address} onChange={setLocation} location mapConfig={config.map||{}}/>
+        <AddressForm key={savedId} value={address} onChange={setLocation} onLookupBusy={setLocationBusy} location mapConfig={config.map||{}}/>
         <Field label="Coupon code" value={coupon} onChange={e=>{setCoupon(e.target.value);clear();}}/>
         <label className="check"><input type="checkbox" checked={saveAddress} onChange={e=>setSaveAddress(e.target.checked)}/> Save this address to my account</label>
-        <button type="submit">{busy?'Please wait…':'Review final total'}</button>
+        <button type="submit" disabled={locationBusy}>{busy?'Please wait…':'Review final total'}</button>
       </fieldset></form>
     </section>
   </div></>;
@@ -226,7 +244,10 @@ function VerifyAccountEmail(){
 }
 export function Profile(){
   const {user,setUser,config}=useStore(),[message,setMessage]=useState({}),[busy,setBusy]=useState(false),location=useLocation();
-  const googleResult=new URLSearchParams(location.search).get('google');
+  const params=new URLSearchParams(location.search);
+  const from=params.get('next')==='checkout'?'/checkout':location.state?.from;
+  const destination=typeof from==='string'&&/^\/(?!\/)[^\\]*$/.test(from)?from:'/account';
+  const googleResult=params.get('google');
   async function connectGoogle(){
     setBusy(true);setMessage({});
     try{const result=await request('/auth/google/start','POST',{link:true});window.location.assign(result.url);}
@@ -252,10 +273,10 @@ export function Profile(){
   </div></>;
 }
 export function Addresses(){
-  const {user,setUser}=useStore(),[value,setValue]=useState(emptyAddress),[label,setLabel]=useState('Home'),[message,setMessage]=useState({}),[busy,setBusy]=useState(false);
+  const {user,setUser,config}=useStore(),[value,setValue]=useState(()=>newAddress(user)),[label,setLabel]=useState('Home'),[message,setMessage]=useState({}),[busy,setBusy]=useState(false),[locationBusy,setLocationBusy]=useState(false),[formVersion,setFormVersion]=useState(0);
   async function save(event){
-    event.preventDefault();setBusy(true);setMessage({});
-    try{const item=await request('/account/addresses','POST',{...value,label});setUser(old=>({...old,addresses:[...old.addresses,item]}));setValue(emptyAddress);setMessage({note:'Address saved.'});}
+    event.preventDefault();if(locationBusy)return;setBusy(true);setMessage({});
+    try{const item=await request('/account/addresses','POST',{...value,label});setUser(old=>({...old,addresses:[...old.addresses,item]}));setValue(newAddress(user));setFormVersion(n=>n+1);setMessage({note:'Address saved.'});}
     catch(error){setMessage({error:error.message});}finally{setBusy(false);}
   }
   async function remove(id){
@@ -265,7 +286,7 @@ export function Addresses(){
   return <><Heading title="Saved addresses"/><Message {...message}/><div className="stack">
     {user.addresses.map(a=><article className="panel" key={a.id}><strong>{a.label}</strong><p>{a.name} · {a.house}, {a.street}, {a.city} {a.postal}</p><button className="text" onClick={()=>remove(a.id)}>Remove</button></article>)}
     <form onSubmit={save} className="panel"><h2>Add an address</h2><fieldset disabled={busy}>
-      <Field label="Address label" value={label} required onChange={e=>setLabel(e.target.value)}/><AddressForm value={value} onChange={setValue}/><button>Save address</button>
+      <Field label="Address label" value={label} required onChange={e=>setLabel(e.target.value)}/><AddressForm key={formVersion} value={value} onChange={setValue} onLookupBusy={setLocationBusy} location mapConfig={config.map||{}}/><button disabled={locationBusy}>Save address</button>
     </fieldset></form>
   </div></>;
 }

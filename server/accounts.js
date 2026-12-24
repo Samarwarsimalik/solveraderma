@@ -87,9 +87,10 @@ export function accounts(app) {
       res.clearCookie('sd_google',oauthCookie);
       const attempt=await OAuthAttempt.findOneAndDelete({stateHash:hash(state),expires:{$gt:new Date()}});
       if(!attempt)return res.redirect(303,'/login?google=failed');
-      destination=attempt.user?'/account':'/login';
+      destination=attempt.user?'/account':safeReturn(attempt.returnTo)==='/checkout'?'/register?next=checkout':'/login';
+      const resultPage=flag=>destination+(destination.includes('?')?'&':'?')+'google='+flag;
       await rate('google-callback:'+req.ip,30);
-      if(typeof req.query.code!=='string'||!req.query.code||req.query.code.length>2000||req.query.error)return res.redirect(303,destination+'?google=cancelled');
+      if(typeof req.query.code!=='string'||!req.query.code||req.query.code.length>2000||req.query.error)return res.redirect(303,resultPage('cancelled'));
       const identity=await googleIdentity(req.query.code,attempt);
       const viewer=await current(req);
       if(attempt.user){
@@ -107,9 +108,9 @@ export function accounts(app) {
         await Outbox.updateOne({key:'welcome:'+created._id},{$setOnInsert:{to:created.email,subject:'Welcome to SolveraDerma',text:'Your account is ready. Visit '+origin+'/account to complete your profile.',attempts:0,nextAt:new Date()}},{upsert:true,session});
         return created;
       });
-      if(!user)return res.redirect(303,'/login?google=connect');
+      if(!user)return res.redirect(303,resultPage('connect'));
       await login(req,res,user,safeReturn(attempt.returnTo));
-    }catch(error){console.error('Google sign-in',error.name,error.code||'');return res.redirect(303,destination+'?google=failed');}
+    }catch(error){console.error('Google sign-in',error.name,error.code||'');return res.redirect(303,destination+(destination.includes('?')?'&':'?')+'google=failed');}
   });
   // Phone identity is separate from unverified profile/contact phone numbers.
   app.post('/api/auth/phone/start',async(req,res)=>{

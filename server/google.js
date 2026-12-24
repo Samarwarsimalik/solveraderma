@@ -7,7 +7,7 @@ export const randomToken=()=>randomBytes(32).toString('base64url');
 export function safeReturn(value){
   // Accept only same-origin app paths; never external or authentication endpoints.
   if(typeof value!=='string'||value.length>500||!/^\/(?![\/\\])/.test(value)||/[\\\x00-\x20]/.test(value))return '/account';
-  try{const url=new URL(value,origin);return url.origin===origin&&!/^\/(api|login)(\/|$)/i.test(url.pathname)?url.pathname+url.search+url.hash:'/account';}catch{return '/account';}
+  try{const url=new URL(value,origin);return url.origin===origin&&!/^\/(api|login|register)(\/|$)/i.test(url.pathname)?url.pathname+url.search+url.hash:'/account';}catch{return '/account';}
 }
 export function googleAuthorization({state,verifier,nonce}){
   const url=new URL('https://accounts.google.com/o/oauth2/v2/auth');

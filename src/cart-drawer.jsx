@@ -6,7 +6,7 @@ import {Image,Message,useLoad} from './ui';
 import {money} from './api';
 
 export function CartDrawer(){
-  const {cart,cartOpen,closeCart,updateCart}=useStore();
+  const {cart,cartOpen,closeCart,updateCart,user,ready}=useStore();
   const dialog=useRef(null);
   const ids=[...new Set(cart.map(row=>row.product))].sort().join(',');
   const record=useLoad(cartOpen&&ids?'/products?ids='+encodeURIComponent(ids):null);
@@ -53,7 +53,7 @@ export function CartDrawer(){
         </div>
         <footer className="side-cart-footer"><div className="side-cart-total"><span>Subtotal</span><strong>{record.data?money(total):'—'}</strong></div><p>Shipping and tax are calculated at checkout.</p>
           <Link to="/cart" className="button outline view-bag" onClick={closeCart}><ShoppingBag size={17}/> View Bag</Link>
-          {valid&&record.data?<Link to="/checkout" className="button cart-add" onClick={closeCart}>Checkout <ArrowRight size={18}/></Link>:<button disabled>Checkout <ArrowRight size={18}/></button>}
+          {valid&&record.data?<Link to={ready&&!user?'/register?next=checkout':'/checkout'} className="button cart-add" onClick={closeCart}>{ready&&!user?'Register to checkout':'Checkout'} <ArrowRight size={18}/></Link>:<button disabled>Checkout <ArrowRight size={18}/></button>}
           <button type="button" className="text" onClick={closeCart}>Continue shopping</button>
         </footer>
       </>}

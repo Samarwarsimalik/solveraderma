@@ -1,4 +1,4 @@
-import {BrandLogo} from './brand';
+import storyPhoto from './assets/skincare-story.png';
 import React,{useState} from 'react';
 import {Link,useParams,useNavigate} from 'react-router-dom';
 import {Star,UserRound,CheckCircle2,Search,Plus,Pencil,ArrowLeft,ArrowUpRight,Target,Eye,Heart,Quote} from 'lucide-react';
@@ -25,7 +25,7 @@ export function AboutPage(){
   const record=useLoad('/about');
   return <Load record={record}>{({page,testimonials=[]})=><div className="about-page">
     <p className="breadcrumb"><Link to="/">Home</Link> / About Us</p>
-    <section className="about-hero about-hero-premium"><div className="about-intro"><p className="label">Our story</p><h1>{page.heading}</h1><p className="review-copy">{page.story}</p><Link className="button" to="/shop">Explore skincare <ArrowUpRight size={18}/></Link></div><div className={'about-visual '+(!page.photo?'brand-visual':'')}>{page.photo?<Image image={page.photo}/>:<BrandLogo/>}</div></section>
+    <section className="about-hero about-hero-premium full-image-banner"><Image className="banner-background" image={page.photo} fallback={storyPhoto}/><div className="about-intro"><p className="label">Our story</p><h1>{page.heading}</h1><p className="review-copy">{page.story}</p><Link className="button" to="/shop">Explore skincare <ArrowUpRight size={18}/></Link></div></section>
     {[page.mission,page.vision,page.values].some(Boolean)&&<section className="about-principles"><div className="about-section-heading"><h2>What guides us</h2></div><div className="about-values">{[['Our Mission',page.mission,Target],['Our Vision',page.vision,Eye],['Our Values',page.values,Heart]].filter(x=>x[1]).map(([title,body,Icon])=><article className="about-value-card" key={title}><span className="about-value-icon"><Icon size={25}/></span><h3>{title}</h3><p className="review-copy">{body}</p></article>)}</div></section>}
     {testimonials.length>0&&<section className="about-feedback"><div className="about-section-heading"><h2>What our customers say</h2></div><div className="about-testimonial-grid">{testimonials.map(row=><TestimonialCard key={row._id} row={row}/>)}</div></section>}
     <section className="about-contact"><div><h2>Need help with your skincare routine?</h2><p>Explore our skincare products or get in touch with our team.</p></div><div className="actions"><Link className="button" to="/shop">Shop skincare <ArrowUpRight size={17}/></Link><Link className="button outline" to="/help">Contact us</Link></div></section>

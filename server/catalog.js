@@ -203,13 +203,17 @@ export function catalog(app){
     if(!env.REVERSE_GEOCODE_URL)fail(503,'Address lookup is unavailable. Manually enter the address.');
     const url=new URL(env.REVERSE_GEOCODE_URL);
     if(url.protocol!=='https:'&&env.NODE_ENV!=='test')fail(503,'Address lookup requires a secure endpoint.');
-    url.searchParams.set('lat',String(lat));url.searchParams.set('lon',String(lng));url.searchParams.set('format','jsonv2');
+    url.searchParams.set('lat',String(lat));url.searchParams.set('lon',String(lng));url.searchParams.set('format','jsonv2');url.searchParams.set('addressdetails','1');url.searchParams.set('accept-language','en');
     if(env.REVERSE_GEOCODE_KEY)url.searchParams.set('key',env.REVERSE_GEOCODE_KEY);
     try{
       const result=await fetch(url,{headers:{'User-Agent':'SolveraDermaCheckout/1.0'},signal:AbortSignal.timeout(6500),redirect:'error'});
       if(!result.ok)throw Error();
       const {address:a}=await result.json();if(!a)throw Error();
-      res.json({house:a.house_number||'',street:a.road||a.pedestrian||'',city:a.city||a.town||a.village||a.county||'',region:a.state||'',postal:a.postcode||''});
+      const clean=value=>typeof value==='string'?value.trim():'';
+      const country=clean(a.country_code).toLowerCase();
+      if(country&&country!=='in')fail(400,'Delivery is currently available in India only.');
+      const postal=clean(a.postcode);
+      res.json({house:clean(a.house_number),street:clean(a.road||a.pedestrian||a.residential||a.suburb||a.neighbourhood),city:clean(a.city||a.town||a.village||a.municipality||a.city_district||a.county||a.state_district),region:clean(a.state||a.region),postal:/^[1-9]\d{5}$/.test(postal)?postal:''});
     }catch{fail(502,'Could not look up this pin. Enter the address manually.');}
   });
   app.get('/media/:id',async(req,res)=>{

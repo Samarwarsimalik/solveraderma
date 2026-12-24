@@ -1,0 +1,157 @@
+/* Photography spans the full banner, never a separate right-hand column.
+   Positioning is independent of the uploaded image's original aspect ratio. */
+.full-image-banner {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: #fff9f2;
+  background-color: #49362d;
+}
+.full-image-banner .banner-background {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  max-height: none;
+  max-width: none;
+  aspect-ratio: auto;
+  object-fit: cover;
+  object-position: center;
+  border-radius: 0;
+}
+.full-image-banner::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(31,22,17,.86) 0%, rgba(43,30,23,.74) 39%, rgba(43,30,23,.34) 70%, rgba(43,30,23,.09) 100%);
+}
+.full-image-banner :is(.banner-copy,.home-hero-caption,.editorial-banner-copy,.about-intro) {
+  position: relative;
+  z-index: 2;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.full-image-banner :is(h1,h2,h3,p,.rich,.rich p,.label,.review-copy,.home-eyebrow) {
+  color: inherit;
+}
+.full-image-banner :is(.rich a,.review-copy a) { color: #fff9f2; text-decoration: underline; }
+.full-image-banner :is(.button,.home-primary) {
+  background: #fff5e9;
+  color: #4f352d;
+  border: 1px solid #fff5e9;
+}
+.full-image-banner :is(.button,.home-primary):hover {background:#e9d3c1;color:#3b271f;border-color:#e9d3c1}
+.full-image-banner :is(a,button):focus-visible {outline:3px solid #fff;outline-offset:4px}
+.full-image-banner .banner-copy h1 {
+  font-family: var(--title);
+  font-size: clamp(2.5rem,5.5vw,5rem);
+  font-weight: 400;
+  line-height: 1.08;
+  letter-spacing: -.045em;
+  margin: 0 0 12px;
+}
+.full-image-banner .banner-copy > p,
+.full-image-banner .banner-copy .rich {font-size:clamp(.96rem,1.2vw,1.08rem);line-height:1.65;max-width:46ch;margin:0}
+.full-image-banner .banner-copy {width:min(56%,680px);padding:clamp(30px,5vw,72px)}
+
+/* All homepage slides use the same overlay layout, even custom admin uploads. */
+.home-hero.full-image-banner {display:flex;align-items:center;min-height:clamp(440px,46vw,680px)}
+.home-hero.full-image-banner .home-hero-inner {position:absolute;inset:0;z-index:0;min-height:0}
+.home-hero.full-image-banner .home-hero-image-link {position:absolute;inset:0;background:transparent}
+.home-hero.full-image-banner .home-hero-image {object-position:center 45%}
+.home-hero.full-image-banner .home-hero-caption {
+  width:min(1380px,calc(100% - 150px));margin:auto;
+  display:flex;flex-direction:column;align-items:flex-start;
+  gap:24px;padding:64px 0 78px;pointer-events:none;
+}
+.home-hero.full-image-banner .home-hero-copy {width:min(56%,630px)}
+.home-hero.full-image-banner .home-hero-copy h1 {
+  font-family:Georgia,"Times New Roman",serif;font-size:clamp(2.5rem,5vw,5rem);
+  margin:0 0 14px;line-height:1.04;font-weight:400;color:#fff9f2
+}
+.home-hero.full-image-banner .home-hero-copy .rich {color:#fff4e9;line-height:1.6;max-width:44ch;max-height:none;overflow:visible}
+.home-hero.full-image-banner .home-hero-caption a {pointer-events:auto}
+.home-hero.full-image-banner .home-hero-arrows {z-index:3}
+.home-hero.full-image-banner .home-hero-controls {
+  position:absolute;bottom:18px;left:50%;transform:translateX(-50%);z-index:3;
+  padding:8px 14px;background:rgba(255,249,239,.93);border-radius:28px;
+}
+.home-hero.full-image-banner .home-hero-dots button {background:#a89280}
+.home-hero.full-image-banner .home-hero-dots button[aria-current=true] {background:#51352e}
+.home-hero.full-image-banner .home-hero-arrows button {outline-offset:2px}
+/* Contact, Journal, category and collection detail pages. */
+.support-page.contact-page {max-width:none}
+.contact-page .contact-layout {max-width:1150px;margin-inline:auto}
+.contact-page>.policy {max-width:1150px;margin-inline:auto}
+.contact-banner.full-image-banner {display:flex;align-items:center;min-height:clamp(285px,31vw,420px);border-radius:22px;margin-bottom:25px}
+.contact-banner .banner-background {object-position:center 40%}
+.taxonomy-banner.full-image-banner,
+.journal-banner.editorial-banner.full-image-banner {
+  display:flex;align-items:center;min-height:clamp(285px,32vw,420px);grid-template-columns:none;
+  border:0;background-color:#49362d;border-radius:22px;
+}
+.taxonomy-banner.full-image-banner .banner-background {background:transparent}
+.journal-banner.editorial-banner.full-image-banner .editorial-banner-copy {width:min(58%,700px);padding:clamp(30px,5vw,72px);color:#fff9f2}
+.journal-banner.editorial-banner.full-image-banner .editorial-banner-copy :is(h1,h2,p) {color:inherit}
+.journal-banner.editorial-banner.full-image-banner .editorial-banner-copy p {color:#fff1e8}
+.journal-settings .journal-banner-preview.editorial-banner.full-image-banner {min-height:240px;border-radius:13px}
+.journal-settings .journal-banner-preview.editorial-banner.full-image-banner .editorial-banner-copy {width:100%;padding:25px;color:#fff9f2}
+.journal-settings .journal-banner-preview.editorial-banner.full-image-banner::after {background:linear-gradient(90deg,#211910d9,#2119108c)}
+
+/* About's uploaded image is retained as a full-bleed photo; no logo is stretched. */
+.about-hero.about-hero-premium.full-image-banner {
+  display:flex;align-items:center;min-height:clamp(340px,40vw,540px);grid-template-columns:none;
+  padding:0;background:#49362d;border:0;border-radius:22px;
+}
+.about-hero.about-hero-premium.full-image-banner .about-intro {
+  width:min(65%,780px);padding:clamp(30px,5vw,70px);color:#fff9f2;
+}
+.about-hero.about-hero-premium.full-image-banner .about-intro :is(h1,.label,.review-copy) {color:inherit}
+.about-hero.about-hero-premium.full-image-banner .about-intro .review-copy {white-space:pre-line;line-height:1.7}
+@media (max-width:760px) {
+  .full-image-banner::after {
+    background:linear-gradient(180deg,rgba(31,22,17,.22) 0%,rgba(31,22,17,.70) 40%,rgba(31,22,17,.92) 100%);
+  }
+  .full-image-banner .banner-background {object-position:65% center}
+  .full-image-banner .banner-copy,
+  .journal-banner.editorial-banner.full-image-banner .editorial-banner-copy,
+  .about-hero.about-hero-premium.full-image-banner .about-intro {
+    width:100%;padding:100px 24px 30px;
+  }
+  .full-image-banner .banner-copy h1 {font-size:clamp(2.25rem,9vw,3.1rem)}
+  .home-hero.full-image-banner {min-height:470px;align-items:flex-end}
+  .home-hero.full-image-banner .home-hero-image {object-position:65% center}
+  .home-hero.full-image-banner .home-hero-caption {width:calc(100% - 96px);margin:0 auto;gap:18px;padding:150px 0 75px}
+  .home-hero.full-image-banner .home-hero-copy {width:100%}
+  .home-hero.full-image-banner .home-hero-copy h1 {font-size:clamp(2rem,9vw,3rem)}
+  .home-hero.full-image-banner .home-hero-copy .rich {font-size:.93rem}
+  .home-hero.full-image-banner .home-hero-controls {bottom:14px}
+  .contact-banner.full-image-banner,
+  .taxonomy-banner.full-image-banner,.journal-banner.editorial-banner.full-image-banner,
+  .about-hero.about-hero-premium.full-image-banner {align-items:flex-end;border-radius:16px;min-height:330px}
+  .journal-settings .journal-banner-preview.editorial-banner.full-image-banner .editorial-banner-copy {padding:22px}
+}
+@media (max-width:360px) {
+  .home-hero.full-image-banner .home-hero-caption {width:calc(100% - 82px)}
+}
+@media (prefers-reduced-motion:reduce) {.home-hero.full-image-banner .home-hero-inner{animation:none}}
+
+/* Contact uses the original solid-colour Stay Connected component, not a photo banner. */
+.contact-page > .home-connect {
+  max-width: 1150px;
+  margin-inline: auto;
+  background: #51352e;
+  color: #fffaf3;
+}
+.contact-page > .home-connect h2 {
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 400;
+  line-height: 1.1;
+  color: #fff8ed;
+}
+.contact-page > .home-connect .home-connect-actions { flex-wrap: wrap; }

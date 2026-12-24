@@ -17,6 +17,7 @@ const pageTitles = {
   '/wishlist': 'My Wishlist',
   '/cart': 'Shopping Cart',
   '/checkout': 'Checkout',
+  '/register': 'Create an account',
   '/login': 'Login & Register',
   '/account': 'My Account',
   '/account/addresses': 'My Addresses',

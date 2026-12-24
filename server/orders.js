@@ -1,3 +1,4 @@
+import {sameAddress} from '../shared/address.js';
 import {codPayoutEnabled,refundStorageEnabled,normalizeDestination,maskDestination,sealDestination,openDestination,payoutSourceHash,reconcileCodPayout} from './cod-payout.js';
 import express from 'express';
 import {paymentChoices,paymentLabel,gatewayLabel,paymentReference} from '../shared/commerce.js';
@@ -314,7 +315,8 @@ export function orderRoutes(app) {
           const updates={$set:{cart:[]}};
           if(input.saveAddress){
             const current=await User.findById(req.user._id).session(session);
-            if(current.addresses.length<10)updates.$push={addresses:{...priced.address,id:randomUUID(),label:'Checkout address'}};
+            const same=current.addresses.some(entry=>sameAddress(entry,priced.address));
+            if(!same&&current.addresses.length<10)updates.$push={addresses:{...priced.address,id:randomUUID(),label:'Checkout address'}};
           }
           await User.updateOne({_id:req.user._id},updates,{session});
           await notice(saved,cod?'order_confirmed':'order_received_payment_pending',session);
@@ -323,7 +325,9 @@ export function orderRoutes(app) {
       }catch(err){if(err.code!==11000)throw err;order=await Order.findOne(key);if(!order)throw err;}
     }
     sameOrder(order);
-    res.status(201).json(order.method==='razorpay'?await openRazorpay(order,releaseStock):{order});
+    const result=order.method==='razorpay'?await openRazorpay(order,releaseStock):{order};
+    const profile=await User.findById(req.user._id,'addresses').lean();
+    res.status(201).json({...result,addresses:profile?.addresses||[]});
   });
   app.get('/api/orders',signed,async(req,res)=>{const filter=orderSearch(req.query.q);if(!filter)fail(400,'Enter the full order ID or eight-character order reference.');res.json(await withOrderImages(await Order.find({user:req.user._id,...filter}).sort({createdAt:-1}).limit(100)));});
   app.get('/api/orders/:id',signed,async(req,res)=>res.json(await withOrderImages(await owned(req))));

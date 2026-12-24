@@ -56,7 +56,6 @@ const fallbackBanners=[
   {title:'Your routine starts here.',description:'Explore our product collections and find your everyday essentials.',image:{src:skincareFallback,alt:'Skincare essentials'},link:'/collections'}
 ];
 function HomeHero({banners}){
-  const [wideImage,setWideImage]=useState('');
   const [index,setIndex]=useState(0),[paused,setPaused]=useState(false),[hover,setHover]=useState(false),[focus,setFocus]=useState(false);
   const [reduced,setReduced]=useState(()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   useEffect(()=>{const media=window.matchMedia('(prefers-reduced-motion: reduce)');const update=()=>setReduced(media.matches);media.addEventListener('change',update);return()=>media.removeEventListener('change',update);},[]);
@@ -67,13 +66,12 @@ function HomeHero({banners}){
   },[banners.length,paused,hover,focus,reduced]);
   const active=index%banners.length,banner=banners[active];
   const src=banner.image?.src||skincareFallback;
-  const editorial=(wideImage===src||src===campaignPhoto)&&(banner.title||'').length<=64&&plain(banner.description).length<=180;
   const move=delta=>setIndex(i=>(i+delta+banners.length)%banners.length);
-  return <section className={'home-hero '+(banners===fallbackBanners?'home-hero-fallback':'')+(editorial?' home-hero-editorial':'')} aria-label="Homepage promotions" onMouseEnter={()=>setHover(true)} onMouseLeave={()=>setHover(false)} onFocusCapture={()=>setFocus(true)} onBlurCapture={e=>{if(!e.currentTarget.contains(e.relatedTarget))setFocus(false);}}>
+  return <section className="home-hero full-image-banner" aria-label="Homepage promotions" onMouseEnter={()=>setHover(true)} onMouseLeave={()=>setHover(false)} onFocusCapture={()=>setFocus(true)} onBlurCapture={e=>{if(!e.currentTarget.contains(e.relatedTarget))setFocus(false);}}>
     <div className="home-hero-inner" key={active}>
-      <Link className="home-hero-image-link" to={banner.link||'/shop'} aria-label={banner.title||'Shop skincare'}><img className="home-hero-image" src={src} alt={banner.image?.alt||banner.title||''} fetchPriority="high" onLoad={e=>{const img=e.currentTarget;setWideImage(img.naturalWidth/img.naturalHeight>=2&&img.naturalWidth/img.naturalHeight<=3?src:'');}}/></Link>
-      {banners.length>1&&<div className="home-hero-arrows"><button type="button" onClick={()=>move(-1)} aria-label="Previous banner"><ChevronLeft size={24}/></button><button type="button" onClick={()=>move(1)} aria-label="Next banner"><ChevronRight size={24}/></button></div>}
+      <Link className="home-hero-image-link" to={banner.link||'/shop'} aria-label={banner.title||'Shop skincare'}><img className="home-hero-image banner-background" src={src} alt={banner.image?.alt||banner.title||''} fetchPriority="high"/></Link>
     </div>
+    {banners.length>1&&<div className="home-hero-arrows"><button type="button" onClick={()=>move(-1)} aria-label="Previous banner"><ChevronLeft size={24}/></button><button type="button" onClick={()=>move(1)} aria-label="Next banner"><ChevronRight size={24}/></button></div>}
     <div className="home-hero-caption"><div className="home-hero-copy"><h1>{banner.title}</h1><Rich html={banner.description}/></div><Link className="button home-primary" to={banner.link||'/shop'}>Explore now <ArrowRight size={18}/></Link></div>
     {banners.length>1&&<div className="home-hero-controls"><div className="home-hero-dots" aria-label="Choose banner">{banners.map((_,i)=><button type="button" key={i} aria-label={'Show banner '+(i+1)} aria-current={i===active?'true':undefined} onClick={()=>setIndex(i)}/>)}</div>{!reduced&&<button type="button" className="home-pause" onClick={()=>setPaused(p=>!p)} aria-label={paused?'Play banner slideshow':'Pause banner slideshow'}>{paused?<Play size={15}/>:<Pause size={15}/>}</button>}</div>}
   </section>;
@@ -81,13 +79,13 @@ function HomeHero({banners}){
 function HomeHeading({title,link,text}){
   return <div className="home-section-heading"><h2>{title}</h2>{link&&<Link to={link}>{text} <ArrowUpRight size={17}/></Link>}</div>;
 }
-function HomeConnection(){
+export function HomeConnection({contactPage=false}){
   const {config,user}=useStore(),social=config.social||{};
   const links=[['instagram','Instagram',Camera],['facebook','Facebook',Users],['youtube','YouTube',Play]].filter(([key])=>social[key]);
   return <section className="home-connect">
     <div className="home-connect-main"><span className="home-connect-icon"><Mail size={29} strokeWidth={1.5}/></span><div><h2>Stay connected</h2><p>Be the first to hear about new products, collections and skincare updates.</p></div></div>
     <div className="home-connect-actions"><Link className="button home-primary" to={user?'/account/notifications':'/login'} state={user?undefined:{from:'/account/notifications'}}>{user?'Email preferences':'Sign in for updates'} <ArrowRight size={19}/></Link>
-      <div className="home-social-list" aria-label="Connect with SolveraDerma">{links.map(([key,label,Icon])=><a key={key} href={social[key]} target="_blank" rel="noreferrer" aria-label={label} title={label}><Icon size={21}/></a>)}{social.whatsapp&&<a href={'https://wa.me/'+social.whatsapp.replace(/\D/g,'')} target="_blank" rel="noreferrer" aria-label="WhatsApp" title="WhatsApp"><MessageCircle size={21}/></a>}{social.email&&<a href={'mailto:'+social.email} aria-label="Email us" title="Email us"><Mail size={21}/></a>}<Link to="/help" aria-label="Contact our team" title="Contact our team"><Headphones size={21}/></Link></div>
+      <div className="home-social-list" aria-label="Connect with SolveraDerma">{links.map(([key,label,Icon])=><a key={key} href={social[key]} target="_blank" rel="noreferrer" aria-label={label} title={label}><Icon size={21}/></a>)}{social.whatsapp&&<a href={'https://wa.me/'+social.whatsapp.replace(/\D/g,'')} target="_blank" rel="noreferrer" aria-label="WhatsApp" title="WhatsApp"><MessageCircle size={21}/></a>}{social.email&&<a href={'mailto:'+social.email} aria-label="Email us" title="Email us"><Mail size={21}/></a>}{!contactPage&&<Link to="/help" aria-label="Contact our team" title="Contact our team"><Headphones size={21}/></Link>}</div>
     </div>
   </section>;
 }
@@ -133,16 +131,16 @@ function Catalog({items,blog}){
 }
 export function JournalBanner({banner,preview=false}){
   const title=banner?.title||journalDefaults.title, description=banner?.description||journalDefaults.description;
-  return <section className={'journal-banner editorial-banner'+(preview?' journal-banner-preview':'')} aria-label="Journal banner">
+  return <section className={'journal-banner editorial-banner full-image-banner'+(preview?' journal-banner-preview':'')} aria-label="Journal banner">
     <div className="editorial-banner-copy">{preview?<h2>{title}</h2>:<h1>{title}</h1>}<p>{description}</p></div>
-    <div className="editorial-banner-image"><img src={banner?.image?.src||storyPhoto} alt={banner?.image?.src?(banner.image.alt||''):'Skincare essentials'} loading={preview?'lazy':'eager'}/></div>
+    <img className="banner-background editorial-banner-image" src={banner?.image?.src||storyPhoto} alt={banner?.image?.src?(banner.image.alt||''):'Skincare essentials'} loading={preview?'lazy':'eager'}/>
   </section>;
 }
 export function Shop({blog=false}){
   const record=useLoad(blog?'/posts':'/products'),[params]=useSearchParams(),{config}=useStore();
   const category=params.get('category'),collection=params.get('collection'),name=category||collection;
   const detail=(category?config.categoryMedia:config.collectionMedia)?.find(row=>row.name===name);
-  return <><p className="breadcrumb"><Link to="/">Home</Link> / {blog?'Journal':name||'Shop'}</p>{blog?<JournalBanner banner={config.journalBanner}/>:name?<div className="taxonomy-banner"><div><h1>{name}</h1><Rich html={detail?.description||'Explore products in this selection.'}/></div><Image image={detail?.banner||detail?.image} fallback={skincareFallback}/></div>:<Heading title="Shop all"/>}<Load record={record}>{items=><Catalog items={items} blog={blog}/>}</Load></>;
+  return <><p className="breadcrumb"><Link to="/">Home</Link> / {blog?'Journal':name||'Shop'}</p>{blog?<JournalBanner banner={config.journalBanner}/>:name?<div className="taxonomy-banner full-image-banner"><div className="banner-copy"><h1>{name}</h1><Rich html={detail?.description||'Explore products in this selection.'}/></div><Image className="banner-background" image={detail?.banner||detail?.image} fallback={skincareFallback}/></div>:<Heading title="Shop all"/>}<Load record={record}>{items=><Catalog items={items} blog={blog}/>}</Load></>;
 }
 export function ProductView({item,preview=false}){
   const {cart,add,ready}=useStore();

@@ -6,7 +6,7 @@ import {BrowserRouter,Link,NavLink,Route,Routes,useLocation,useNavigate} from 'r
 import {Heart,ShoppingBag,UserRound,Search,Headphones,Camera,Users,Play,Mail,MessageCircle,Menu,X,ChevronDown,Phone,MapPin,Send} from 'lucide-react';
 import {Store,useStore} from './state';
 import {CartDrawer} from './cart-drawer';
-import {Detail,Home,Shop,TaxonomyPage} from './shop';
+import {Detail,Home,HomeConnection,Shop,TaxonomyPage} from './shop';
 import {AccountLayout,Addresses,Auth,Cart,Checkout,OrderDetail,OrderHistory,PrintInvoice,Profile,Wishlist,Notifications} from './customer';
 import {Empty,Message,Heading,Rich,Field} from './ui';
 import {request} from './api';
@@ -14,6 +14,8 @@ import {routeSEO,usePageSEO} from './seo.jsx';
 import {AboutPage} from './reviews';
 import {BrandLogo} from './brand';
 import './styles.css';
+import './banners.css';
+import contactPhoto from './assets/skincare-campaign.png';
 
 function WhatsAppIcon({size=24}){
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20.6 11.7a8.6 8.6 0 0 1-12.9 7.5L3 20.5l1.3-4.7a8.6 8.6 0 1 1 16.3-4.1Z"/><path d="m9 7-1.5.5c-.5.3-.5 1.4-.1 2.6 1 3 3.7 5.6 6.7 6 .9.1 1.8-.5 2-1.3l.3-1.1-3-1.5-.8 1c-1.6-.7-2.7-1.9-3.3-3.3l.9-.8L9 7Z"/></svg>;
@@ -39,10 +41,11 @@ function Support({kind}){
   const defaults=[['How can I track my order?','Sign in and open My orders to search your order reference and see its latest status.'],['How is delivery calculated?','Your postcode determines delivery fees and the expected delivery date when a zone estimate is configured.'],['How can I request a return?','Open the delivered order in your account to check return eligibility.']];
   const configured=uniqueFaqs(policies.faqItems),legacy=typeof policies.faq==='string'&&policies.faq.replace(/<[^>]*>/g,'').replace(/&nbsp;/g,' ').trim();
   const faqs=configured.length?configured:legacy?[]:defaults.map(([question,answer])=>({question,answer}));
-  return <section className="support-page support-refresh"><p className="breadcrumb"><Link to="/">Home</Link> / {pages[kind]}</p><Heading title={pages[kind]}/>
+  return <section className={'support-page support-refresh'+(kind==='help'?' contact-page':'')}><p className="breadcrumb"><Link to="/">Home</Link> / {pages[kind]}</p>
+    {kind==='help'?<section className="contact-banner full-image-banner" aria-label="Contact"><img className="banner-background" src={contactPhoto} alt="" fetchPriority="high"/><div className="banner-copy"><h1>Contact</h1><p>Questions about your order or skincare essentials? Get in touch with our team.</p></div></section>:<Heading title={pages[kind]}/>}
     {(kind==='faq'?!configured.length&&legacy:(policies[kind]||kind!=='help'))&&<div className="panel policy">{policies[kind]?<Rich html={policies[kind]}/>:<p>Current store policy has not been provided. Contact the store for details.</p>}</div>}
     {kind==='faq'&&faqs.length>0&&<section className="faq-section">{faqs.map((row,i)=><details className="faq-card" key={i}><summary>{row.question}<ChevronDown size={19}/></summary><Rich html={row.answer}/></details>)}</section>}
-    {kind==='help'&&<ContactForm social={social}/>}
+    {kind==='help'&&<><ContactForm social={social}/><HomeConnection contactPage/></>}
   </section>;
 }
 function Layout(){
@@ -76,7 +79,7 @@ function Layout(){
         <Route path="/" element={<Home/>}/><Route path="/about" element={<AboutPage/>}/><Route path="/shop" element={<Shop/>}/><Route path="/shop/:slug" element={<Detail/>}/>
         <Route path="/categories" element={<TaxonomyPage/>}/><Route path="/collections" element={<TaxonomyPage collection/>}/>
         <Route path="/journal" element={<Shop blog/>}/><Route path="/journal/:slug" element={<Detail blog/>}/>
-        <Route path="/wishlist" element={<Wishlist/>}/><Route path="/cart" element={<Cart/>}/><Route path="/checkout" element={<Checkout/>}/><Route path="/login" element={<Auth/>}/>
+        <Route path="/wishlist" element={<Wishlist/>}/><Route path="/cart" element={<Cart/>}/><Route path="/checkout" element={<Checkout/>}/><Route path="/login" element={<Auth key="login"/>}/><Route path="/register" element={<Auth key="register" register/>}/>
         <Route path="/account" element={account(Profile)}/><Route path="/account/addresses" element={account(Addresses)}/><Route path="/account/notifications" element={account(Notifications)}/>
         <Route path="/account/orders" element={account(OrderHistory)}/><Route path="/account/orders/:id" element={account(OrderDetail)}/><Route path="/account/orders/:id/invoice" element={<PrintInvoice/>}/><Route path="/admin/orders/:id/invoice" element={<PrintInvoice admin/>}/>
         {Object.keys(pages).map(kind=><Route key={kind} path={'/'+kind} element={<Support kind={kind}/>}/>)}
