@@ -133,6 +133,29 @@ export function AdminOrder(){
     </>;
   }}</Load>;
 }
+function MetaCatalogPanel(){
+  const record=useLoad('/admin/meta-catalog'),[busy,setBusy]=useState(false),[message,setMessage]=useState({});
+  useEffect(()=>{const timer=setInterval(()=>record.reload(),10000);return()=>clearInterval(timer);},[]);
+  async function sync(){
+    setBusy(true);setMessage({});
+    try{await request('/admin/meta-catalog/sync','POST',{});setMessage({note:'Sync queued. Results will refresh automatically.'});record.reload();}
+    catch(error){setMessage({error:error.message});}
+    finally{setBusy(false);}
+  }
+  return <section className="panel" style={{marginBottom:20}} aria-label="Meta Catalog synchronization">
+    <div className="actions" style={{justifyContent:'space-between',alignItems:'center'}}><h2 style={{margin:0}}>Meta Catalog</h2>
+      <button type="button" className="outline" disabled={busy||!record.data?.enabled} onClick={sync}>{busy?'Queuing…':'Sync to Meta Catalog'}</button></div>
+    <Message {...message}/><Message error={record.error}/>
+    {!record.data&&!record.error&&<p className="muted">Loading sync status…</p>}
+    {record.data&&<><p className="muted">{record.data.enabled?'Automatic sync runs every minute for active products.':record.data.reason}</p>
+      {record.data.configured&&<p><strong>Catalog:</strong> {record.data.catalogId} · <strong>API:</strong> {record.data.version}</p>}
+      <p role="status">{record.data.running?'Sync in progress…':record.data.lastRun?'Last run: '+dateTime(record.data.lastRun):'No sync run recorded yet.'}</p>
+      {record.data.stats&&<p className="muted">Active variants: {record.data.stats.total} · Updated: {record.data.stats.upserted} · Removed: {record.data.stats.removed} · Pending: {record.data.stats.pending} · Failed: {record.data.stats.failed}</p>}
+      <Message error={record.data.error}/>
+      {Boolean(record.data.issues?.length)&&<details><summary>Item sync errors ({record.data.issues.length})</summary><ul>{record.data.issues.map(item=><li key={item.retailerId}>{item.retailerId}: {item.error}</li>)}</ul></details>}
+    </>}
+  </section>;
+}
 export function ContentList({blog=false}){
   const type=blog?'posts':'products',record=useLoad('/admin/'+type),[query,setQuery]=useState('');
   const label=blog?'Articles':'Products';
@@ -140,6 +163,7 @@ export function ContentList({blog=false}){
   async function remove(row){if(!confirm('Remove '+row.title+'? Products with order history will be archived.'))return;try{await request('/admin/'+type+'/'+row._id,'DELETE');record.reload();}catch(e){setError(e.message);}}
   return <><Heading title={label}><Link className="button" to={'/admin/'+type+'/new'}>New {blog?'article':'product'}</Link></Heading>
     <Message error={error}/>
+    {!blog&&<MetaCatalogPanel/>}
     <Field label={`Search ${label.toLowerCase()}`} value={query} onChange={event=>setQuery(event.target.value)}/>
     <Load record={record}>{rows=><div className="table-wrap"><table><thead><tr><th>Title</th><th>Category</th><th>Status</th><th>{blog?'Publication date':'Stock'}</th><th></th></tr></thead>
       <tbody>{rows.filter(row=>row.title.toLowerCase().includes(query.toLowerCase())).map(row=><tr key={row._id}>

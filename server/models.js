@@ -46,7 +46,12 @@ export const About=model('About',{key:{type:String,unique:true},heading:String,s
 export const Testimonial=model('Testimonial',{name:String,title:String,description:String,rating:Number,photo:any,published:Boolean,position:Number});
 export const Review=model('Review',{product:{type:obj,index:true},user:obj,name:String,title:String,description:String,rating:Number,photos:[String],showAvatar:Boolean,avatarPath:String,status:{type:String,index:true},reply:String});
 Review.schema.index({product:1,user:1},{unique:true});
-export const models=[About,Testimonial,Review,Inquiry,User,OAuthAttempt,Session,Code,Limit,Product,Post,Media,Settings,Order,Outbox,Draft,Audit];
+// Integration state is isolated from products and orders; it tracks only this store's synced variants.
+export const MetaCatalogItem=model('MetaCatalogItem',{catalog:String,business:String,retailerId:String,remoteId:String,fingerprint:String,syncedAt:Date,attemptAt:Date,retryAt:Date,attempts:Number,error:String});
+MetaCatalogItem.schema.index({catalog:1,business:1,retailerId:1},{unique:true});
+export const MetaCatalogState=model('MetaCatalogState',{catalog:String,business:String,lease:String,leaseUntil:Date,startedAt:Date,finishedAt:Date,forceAt:Date,stats:any,lastError:String});
+MetaCatalogState.schema.index({catalog:1,business:1},{unique:true});
+export const models=[MetaCatalogItem,MetaCatalogState,About,Testimonial,Review,Inquiry,User,OAuthAttempt,Session,Code,Limit,Product,Post,Media,Settings,Order,Outbox,Draft,Audit];
 
 export const defaults = {
   key:'store', categories:['Lighting','Textiles','Tableware'], collections:['The everyday edit','Quiet essentials'],

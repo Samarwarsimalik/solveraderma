@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import {reviewRoutes} from './reviews.js';
 import { accounts } from './accounts.js';
+import {metaRoutes,startMetaSync} from './meta-catalog.js';
 import { catalog } from './catalog.js';
 import { orderRoutes,reconcile,stripeWebhook } from './orders.js';
 import { processOutbox,publishProducts } from './notify.js';
@@ -31,7 +32,7 @@ app.use('/api',(req,res,next)=>{
   next();
 });
 app.use(express.json({limit:'700kb'}));
-accounts(app);catalog(app);orderRoutes(app);reviewRoutes(app);
+accounts(app);catalog(app);orderRoutes(app);reviewRoutes(app);metaRoutes(app);
 app.get('/api/health',(req,res)=>res.json({ok:true}));
 app.use('/api',(req,res)=>res.status(404).json({error:'Endpoint not found.'}));
 
@@ -74,6 +75,7 @@ app.use((error,req,res,next)=>{
   res.status(status).json({error:status===500?'Something went wrong. Try again later.':error.message});
 });
 const server=app.listen(port,()=>console.log('SolveraDerma listening at '+origin));
+const stopMetaSync=startMetaSync();
 let busy=false;
 const timer=setInterval(async()=>{
   if(busy)return;
@@ -83,4 +85,4 @@ const timer=setInterval(async()=>{
   finally{busy=false;}
 },10000);
 timer.unref();
-for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{clearInterval(timer);server.close(()=>mongoose.disconnect());});
+for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{clearInterval(timer);stopMetaSync();server.close(()=>mongoose.disconnect());});

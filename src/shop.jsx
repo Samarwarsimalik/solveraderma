@@ -147,8 +147,11 @@ export function ProductView({item,preview=false}){
   const [position,setPosition]=useState(0);
   const gallery=[...(item.images||[]).map(x=>({...x,kind:"image"})),...(item.videos||[]).map(x=>({...x,kind:"video"}))];
   const active=gallery[position]||gallery[0];
-  const [key,setKey]=useState(item.variants.find(v=>v.stock)?.id||item.variants[0]?.id);
+  const [variantParams]=useSearchParams();
+  const linkedVariant=preview?null:variantParams.get('variant');
+  const [key,setKey]=useState(()=>item.variants.find(v=>v.id===linkedVariant)?.id||item.variants.find(v=>v.stock)?.id||item.variants[0]?.id);
   const [quantity,setQuantity]=useState(1),[message,setMessage]=useState({});
+  useEffect(()=>{if(linkedVariant&&item.variants.some(v=>v.id===linkedVariant)){setKey(linkedVariant);setQuantity(1);}},[linkedVariant]);
   const variant=item.variants.find(v=>v.id===key),inCart=cart.some(row=>row.product===item._id);
   return <>
     <section className="product-layout"><div className="gallery">{active?.kind==="video"?<video key={active.src} src={active.src} controls preload="metadata" className="gallery-video"/>:<Image image={active} fallback={skincareFallback}/>}
