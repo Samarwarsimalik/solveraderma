@@ -10,6 +10,7 @@ import {Detail,Home,HomeConnection,Shop,TaxonomyPage} from './shop';
 import {AccountLayout,Addresses,Auth,Cart,Checkout,OrderDetail,OrderHistory,PrintInvoice,Profile,Wishlist,Notifications} from './customer';
 import {Empty,Message,Heading,Rich,Field} from './ui';
 import {request} from './api';
+import {useAnalytics} from './analytics';
 import {routeSEO,usePageSEO} from './seo.jsx';
 import {AboutPage} from './reviews';
 import {BrandLogo} from './brand';
@@ -52,6 +53,7 @@ function Layout(){
   const {user,cart,error,config,openCart,closeCart}=useStore(),location=useLocation(),navigate=useNavigate();
   const seo=routeSEO(location.pathname,location.search);
   usePageSEO(seo.title,undefined,!seo.detail);
+  useAnalytics(location,seo.detail?location.pathname.split('/').at(-1).replaceAll('-',' '):routeSEO(location.pathname).title||'SolveraDerma');
   const [query,setQuery]=useState(''),[mobile,setMobile]=useState(false);
   const social={...(config.social||{}),whatsapp:config.social?.whatsapp||''},admin=location.pathname.startsWith('/admin');
   useEffect(()=>{window.scrollTo(0,0);setMobile(false);closeCart();},[location.pathname,location.search]);

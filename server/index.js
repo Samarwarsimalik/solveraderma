@@ -2,6 +2,7 @@ import express from 'express';
 import mongoose from 'mongoose';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import {analyticsRoutes} from './analytics.js';
 import {reviewRoutes} from './reviews.js';
 import { accounts } from './accounts.js';
 import {metaRoutes,startMetaSync} from './meta-catalog.js';
@@ -20,7 +21,7 @@ app.disable('x-powered-by');
 if(production)app.set('trust proxy',1);
 app.use((req,res,next)=>{
   res.set({'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'strict-origin-when-cross-origin',
-    'Content-Security-Policy':"default-src 'self'; img-src 'self' data: https:; media-src 'self' https:; style-src 'self' 'unsafe-inline'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'" });
+    'Content-Security-Policy':"default-src 'self'; script-src 'self' https://www.googletagmanager.com; connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com https://*.google.com; img-src 'self' data: https:; media-src 'self' https:; style-src 'self' 'unsafe-inline'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'" });
   next();
 });
 stripeWebhook(app);
@@ -32,7 +33,7 @@ app.use('/api',(req,res,next)=>{
   next();
 });
 app.use(express.json({limit:'700kb'}));
-accounts(app);catalog(app);orderRoutes(app);reviewRoutes(app);metaRoutes(app);
+accounts(app);catalog(app);orderRoutes(app);reviewRoutes(app);metaRoutes(app);analyticsRoutes(app);
 app.get('/api/health',(req,res)=>res.json({ok:true}));
 app.use('/api',(req,res)=>res.status(404).json({error:'Endpoint not found.'}));
 

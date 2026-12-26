@@ -18,6 +18,7 @@ export function AdminLayout({children}){
   const groups=[
     ['Workspace',[
       ['Overview','/admin',LayoutDashboard,['admin','staff','editor']],
+      ['Traffic Analytics','/admin/analytics',ChartColumn,['admin']],
       ['Orders','/admin/orders',Truck,['admin','staff']],
       ['Customers & team','/admin/users',Users,['admin']],
       ['Activity','/admin/activity',Archive,['admin','staff']],['Support inbox','/admin/inquiries',MessageCircle,['admin','staff']]

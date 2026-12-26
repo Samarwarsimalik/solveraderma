@@ -30,6 +30,7 @@ const pageTitles = {
   '/shipping': 'Shipping & Delivery',
   '/returns': 'Returns & Refunds',
   '/admin': 'Admin Dashboard',
+  '/admin/analytics': 'Traffic Analytics',
   '/admin/products': 'Manage Products',
   '/admin/posts': 'Manage Blogs',
   '/admin/orders': 'Manage Orders',
