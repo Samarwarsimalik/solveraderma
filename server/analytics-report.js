@@ -44,6 +44,27 @@ export function reportRequests(days){
     make('pagePath',['screenPageViews','activeUsers'],'screenPageViews',15)
   ];
 }
+// Only dimensions and metrics supported by the GA4 Realtime Data API.
+export function realtimeRequests(){
+  const group=(dimension,names,order,limit=15)=>({
+    dimensions:[{name:dimension}],metrics:metrics(names),limit,
+    orderBys:[{metric:{metricName:order},desc:true}]
+  });
+  return {
+    countries:group('country',['activeUsers'],'activeUsers'),
+    cities:group('city',['activeUsers'],'activeUsers'),
+    devices:group('deviceCategory',['activeUsers'],'activeUsers',10),
+    pages:group('unifiedScreenName',['screenPageViews'],'screenPageViews'),
+    minutes:{dimensions:[{name:'minutesAgo'}],metrics:metrics(['activeUsers','eventCount']),limit:30,orderBys:[{dimension:{dimensionName:'minutesAgo'},desc:true}]}
+  };
+}
+export function realtimeMinuteSeries(rows){
+  const byMinute=new Map(rows.filter(r=>/^\d{1,2}$/.test(r.minutesAgo)&&Number(r.minutesAgo)<30).map(r=>[Number(r.minutesAgo),r]));
+  return Array.from({length:30},(_,i)=>{
+    const minutesAgo=29-i,row=byMinute.get(minutesAgo);
+    return {minutesAgo,activeUsers:row?.activeUsers||0,eventCount:row?.eventCount||0};
+  });
+}
 export function reportRows(report){
   const dimensions=report.dimensionHeaders||[], names=report.metricHeaders||[];
   return (report.rows||[]).map(row=>Object.fromEntries([
@@ -106,9 +127,26 @@ export function createAnalyticsClient(config,{fetcher=fetch,now=()=>Date.now()}=
       return {totals:{...totals,...summary[0]},daily:daySeries(daily,days,timeZone,new Date(now())),channels,sources,countries,cities,devices,browsers,pages,timeZone,
         thresholded:reports.some(r=>r.metadata?.subjectToThresholding),updatedAt:new Date(now()).toISOString()};
     }),
-    realtime:()=>cached('realtime',30000,async()=>{
-      const report=await call('runRealtimeReport',{metrics:metrics(['activeUsers','screenPageViews'])});
-      return {...{activeUsers:0,screenPageViews:0},...reportRows(report)[0],updatedAt:new Date(now()).toISOString()};
-    })
+    realtime:async()=>{
+      const [summary,details]=await Promise.all([
+        cached('realtime-summary',30000,async()=>{
+          const report=await call('runRealtimeReport',{metrics:metrics(['activeUsers','screenPageViews','eventCount','keyEvents'])});
+          return {...{activeUsers:0,screenPageViews:0,eventCount:0,keyEvents:0},...reportRows(report)[0],updatedAt:new Date(now()).toISOString()};
+        }),
+        cached('realtime-details',60000,async()=>{
+          const entries=Object.entries(realtimeRequests());
+          const reports=await Promise.allSettled(entries.map(([,request])=>call('runRealtimeReport',request)));
+          const breakdowns={},unavailable=[];
+          entries.forEach(([key],i)=>{
+            const report=reports[i];
+            if(report.status==='rejected'){breakdowns[key]=null;unavailable.push(key);return;}
+            const rows=reportRows(report.value);
+            breakdowns[key]=key==='minutes'?realtimeMinuteSeries(rows):rows;
+          });
+          return {breakdowns,unavailable,detailsUpdatedAt:new Date(now()).toISOString()};
+        })
+      ]);
+      return {...summary,...details};
+    }
   };
 }

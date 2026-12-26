@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,createVerify} from 'node:crypto';
-import {measurementId,reportConfig,reportRequests,reportRows,serviceAssertion,createAnalyticsClient} from '../server/analytics-report.js';
+import {measurementId,reportConfig,reportRequests,realtimeRequests,realtimeMinuteSeries,reportRows,serviceAssertion,createAnalyticsClient} from '../server/analytics-report.js';
 
 const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});
 const pem=privateKey.export({type:'pkcs8',format:'pem'}).toString();
@@ -49,10 +49,36 @@ test('GA API batches, caches, zero-fills dates and handles realtime',async()=>{
   assert.equal(result.daily.at(-1).date,'2026-12-26');assert.equal(result.daily[0].sessions,0);
   assert.equal(result.sources[0].sessions,5);await client.history(7);
   assert.equal(calls.length,3);
-  assert.equal((await client.realtime()).activeUsers,5);await client.realtime();
-  assert.equal(calls.length,4);
+  const live=await client.realtime();assert.equal(live.activeUsers,5);assert.equal(live.breakdowns.countries[0].activeUsers,5);assert.equal(live.breakdowns.minutes.length,30);await client.realtime();
+  assert.equal(calls.length,9);
 });
 test('permission failure presents actionable message without secret leaks',async()=>{
   const client=createAnalyticsClient(credentials,{fetcher:async url=>url.includes('oauth2')?Response.json({access_token:'test-token'}):new Response('private info',{status:403})});
   await assert.rejects(client.history(7),err=>err.status===503&&err.message.includes('Viewer')&&!err.message.includes('private info'));
+});
+
+test('realtime requests use only supported dimensions and fill minute buckets',()=>{
+  assert.deepEqual(Object.values(realtimeRequests()).map(r=>r.dimensions[0].name),['country','city','deviceCategory','unifiedScreenName','minutesAgo']);
+  const minutes=realtimeMinuteSeries([{minutesAgo:'00',activeUsers:4,eventCount:7},{minutesAgo:'29',activeUsers:1,eventCount:2},{minutesAgo:'99',activeUsers:100,eventCount:100}]);
+  assert.equal(minutes.length,30);
+  assert.deepEqual(minutes[0],{minutesAgo:29,activeUsers:1,eventCount:2});
+  assert.deepEqual(minutes[29],{minutesAgo:0,activeUsers:4,eventCount:7});
+  assert.deepEqual(minutes[1],{minutesAgo:28,activeUsers:0,eventCount:0});
+});
+test('realtime failures are not reported as zero and do not hide other sections',async()=>{
+  let clock=0;const calls=[];
+  const client=createAnalyticsClient(credentials,{now:()=>clock,fetcher:async(url,options)=>{
+    if(url.includes('oauth2'))return Response.json({access_token:'test-token'});
+    const body=JSON.parse(options.body),name=body.dimensions?.[0]?.name||'summary';calls.push(name);
+    if(name==='city')return new Response('quota',{status:429});
+    return Response.json({dimensionHeaders:body.dimensions||[],metricHeaders:body.metrics,rows:[{dimensionValues:body.dimensions?.map(()=>({value:'India'}))||[],metricValues:body.metrics.map(()=>({value:'3'}))}]});
+  }});
+  const live=await client.realtime();
+  assert.equal(live.activeUsers,3);
+  assert.equal(live.breakdowns.countries[0].country,'India');
+  assert.equal(live.breakdowns.cities,null);
+  assert.deepEqual(live.unavailable,['cities']);
+  assert.equal(calls.length,6);
+  clock=31000;await client.realtime();assert.equal(calls.length,7);
+  clock=61000;await client.realtime();assert.equal(calls.length,13);
 });
