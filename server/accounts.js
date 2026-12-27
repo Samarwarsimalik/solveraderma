@@ -87,7 +87,7 @@ export function accounts(app) {
       res.clearCookie('sd_google',oauthCookie);
       const attempt=await OAuthAttempt.findOneAndDelete({stateHash:hash(state),expires:{$gt:new Date()}});
       if(!attempt)return res.redirect(303,'/login?google=failed');
-      destination=attempt.user?'/account':safeReturn(attempt.returnTo)==='/checkout'?'/register?next=checkout':'/login';
+      destination=attempt.user?'/account':safeReturn(attempt.returnTo)==='/checkout'?'/login?next=checkout':'/login';
       const resultPage=flag=>destination+(destination.includes('?')?'&':'?')+'google='+flag;
       await rate('google-callback:'+req.ip,30);
       if(typeof req.query.code!=='string'||!req.query.code||req.query.code.length>2000||req.query.error)return res.redirect(303,resultPage('cancelled'));

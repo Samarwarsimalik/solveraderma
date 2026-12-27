@@ -2,7 +2,7 @@ import {BrandLogo} from './brand';
 import React,{useEffect,useRef,useState} from 'react';
 import {paymentChoices,paymentLabel,gatewayLabel,paymentReference} from '../shared/commerce.js';
 import {Link,NavLink,Navigate,useLocation,useNavigate,useParams} from 'react-router-dom';
-import {CreditCard,Smartphone,Mail,MapPin,Truck,UserRound,Heart,Bell,Headphones,LogOut,Camera,LockKeyhole} from 'lucide-react';
+import {CreditCard,Smartphone,Mail,MapPin,Truck,UserRound,Heart,Bell,Headphones,LogOut,Camera,LockKeyhole,ArrowRight,ChevronLeft} from 'lucide-react';
 import {request,money,nice} from './api';
 import {useStore} from './state';
 import {AddressForm,emptyAddress} from './location';
@@ -10,9 +10,28 @@ import {newAddress,initialAddress} from '../shared/address.js';
 import {AccountRequired,Empty,Field,Heading,Image,Load,Message,useLoad} from './ui';
 import {Cards} from './shop';
 
+function OtpBoxes({label='Verification code',name='code',value,onChange}){
+  const [local,setLocal]=useState(''),refs=useRef([]);
+  const code=value??local,update=onChange||setLocal;
+  const write=(index,raw)=>{
+    const digits=raw.replace(/\D/g,'');if(!digits){update(code.slice(0,index));return;}
+    if(digits.length>=6){update(digits.slice(0,6));refs.current[5]?.focus();return;}
+    const next=(code.slice(0,index)+digits+code.slice(index+digits.length)).slice(0,6);
+    update(next);refs.current[Math.min(index+digits.length,5)]?.focus();
+  };
+  return <div className="otp-field"><span>{label}</span><div className="otp-boxes" role="group" aria-label={label}>
+    {Array.from({length:6},(_,i)=><input key={i} ref={el=>{refs.current[i]=el;}} aria-label={'Digit '+(i+1)} type="text" inputMode="numeric" autoComplete={i===0?'one-time-code':'off'} value={code[i]||''} required pattern="[0-9]" onFocus={e=>e.target.select()} onChange={e=>write(i,e.target.value)} onPaste={e=>{e.preventDefault();write(i,e.clipboardData.getData('text'));}} onKeyDown={e=>{if(e.key==='Backspace'&&!code[i]&&i>0){e.preventDefault();update(code.slice(0,i-1));refs.current[i-1]?.focus();}else if(e.key==='ArrowLeft')refs.current[Math.max(0,i-1)]?.focus();else if(e.key==='ArrowRight')refs.current[Math.min(5,i+1)]?.focus();}}/>)}
+    </div><input type="hidden" name={name} value={code}/></div>;
+}
+export function SignOut(){
+  const {user,ready,logout}=useStore(),navigate=useNavigate(),[busy,setBusy]=useState(false),[error,setError]=useState('');
+  if(!ready)return <p>Loading account…</p>;
+  if(!user)return <Navigate to="/" replace/>;
+  return <div className="auth-shell auth-experience signout-experience"><div className="auth-art"><div><h2>See you again soon.</h2><p>Your skincare favourites will be waiting.</p></div></div><section className="auth panel signout-panel"><div className="auth-content"><div className="auth-wordmark"><BrandLogo/></div><div className="auth-symbol"><LogOut size={28}/></div><header className="auth-intro"><h1>Sign out of your account?</h1><p>Your saved products and order history will be here when you return.</p></header><Message error={error}/><button className="auth-submit" disabled={busy} onClick={async()=>{setBusy(true);try{await logout();navigate('/',{replace:true});}catch(e){setError(e.message);setBusy(false);}}}>{busy?'Signing out…':'Yes, sign out'}</button><Link className="button outline" to="/account">Stay signed in</Link><Link className="auth-continue" to="/">Continue shopping <ArrowRight size={15}/></Link></div></section></div>;
+}
 export function Auth({register=false}){
   const {hydrate,user,config,ready}=useStore(),location=useLocation(),navigate=useNavigate();
-  const [mode,setMode]=useState(register?'register':'login'),[emailMode,setEmailMode]=useState(register?'register':'login'),[codeStep,setCodeStep]=useState(false),[email,setEmail]=useState(''),[phone,setPhone]=useState(''),[message,setMessage]=useState({}),[busy,setBusy]=useState(false);
+  const [mode,setMode]=useState('choose'),[emailMode,setEmailMode]=useState(register?'register':'login'),[codeStep,setCodeStep]=useState(false),[email,setEmail]=useState(''),[phone,setPhone]=useState(''),[message,setMessage]=useState({}),[busy,setBusy]=useState(false);
   const params=new URLSearchParams(location.search);
   const from=params.get('next')==='checkout'?'/checkout':location.state?.from;
   const destination=typeof from==='string'&&/^\/(?!\/)[^\\]*$/.test(from)?from:'/account';
@@ -24,6 +43,7 @@ export function Auth({register=false}){
     catch(error){setMessage({error:error.message});setBusy(false);}
   }
   function choose(next){if(next==='login'||next==='register')setEmailMode(next);setMode(next);setCodeStep(false);setMessage({});}
+  function switchAccount(next){setEmailMode(next);choose('choose');}
   async function submit(event){
     event.preventDefault();const input=Object.fromEntries(new FormData(event.currentTarget));
     setMessage({});setBusy(true);
@@ -46,32 +66,41 @@ export function Auth({register=false}){
     finally{setBusy(false);}
   }
   if(!ready)return <p>Loading account…</p>;
-  if(user&&!busy)return destination==='/checkout'?<Navigate to={destination} replace/>:<Empty><Link to="/account">Open your account</Link></Empty>;
-  return <div className="auth panel"><Heading title={mode==='login'?'Sign in':mode==='register'?'Create an account':mode==='phone'?(emailMode==='register'?'Create an account':'Sign in'):'Reset password'}/>
-    {destination==='/checkout'&&<p className="muted">Create an account or sign in to continue with your shopping bag.</p>}
-    <Message error={message.error||googleError} note={message.note}/>
-    {!codeStep&&mode!=='reset'&&<div className="auth-methods">
-      <div className="auth-method-grid" role="group" aria-label="Choose authentication method">
-        <button type="button" className={'auth-method '+(mode!=='phone'?'selected':'')} aria-pressed={mode!=='phone'} disabled={busy} onClick={()=>choose(emailMode)}><Mail size={22}/><span>Continue with email</span></button>
-        <button type="button" className={'auth-method '+(mode==='phone'?'selected':'')} aria-pressed={mode==='phone'} disabled={busy||!config.phoneAuth} onClick={()=>choose('phone')}><Smartphone size={22}/><span>Continue with phone</span></button>
-      </div>
-      {!config.phoneAuth&&<small className="muted">Phone verification is currently unavailable.</small>}
-      {config.google&&<><button type="button" className="outline google-button" disabled={busy} onClick={startGoogle}><span className="google-mark" aria-hidden="true">G</span> Continue with Google</button><div className="auth-divider"><span>{mode==='phone'?'or sign in with SMS':'or use your email'}</span></div></>}
-    </div>}
+  if(user&&!busy)return <Navigate to={destination} replace/>;
+  const title=mode==='reset'?'Reset password':codeStep?'Verify your account':emailMode==='register'?'Create your account':'Welcome back';
+  return <div className="auth-shell auth-experience">
+    <div className="auth-art"><div><h2>Your skincare ritual starts here.</h2><p>Discover, shop and manage your favourites.</p></div></div>
+    <section className="auth panel">
+      <div className="auth-content">
+        <div className="auth-wordmark"><BrandLogo/></div>
+        {mode!=='choose'&&<button type="button" className="text auth-back" onClick={()=>choose('choose')} disabled={busy}><ChevronLeft size={17}/> All sign-in options</button>}
+        <header className="auth-intro"><h1>{title}</h1><p>{destination==='/checkout'?'Sign in to complete your purchase.':mode==='choose'?'Choose how you would like to continue.':codeStep?'Enter the six-digit code sent to you.':mode==='phone'?'We will send a verification code to your mobile.':mode==='reset'?'Enter your email to reset your password.':'Continue securely with your email address.'}</p></header>
+        <Message error={message.error||googleError} note={message.note}/>
+        {mode==='choose'?<div className="auth-options" role="group" aria-label="Choose sign-in method">
+          <button type="button" className="auth-option auth-option-primary" disabled={busy||!config.phoneAuth} onClick={()=>choose('phone')}><span className="auth-option-icon"><Smartphone size={24}/></span><span><strong>Continue with mobile</strong><small>{config.phoneAuth?'Sign in with a one-time code':'SMS sign-in unavailable'}</small></span><ArrowRight size={19}/></button>
+          <button type="button" className="auth-option" disabled={busy} onClick={()=>choose(emailMode)}><span className="auth-option-icon"><Mail size={24}/></span><span><strong>Continue with email</strong><small>{emailMode==='register'?'Create an account with email':'Use your email and password'}</small></span><ArrowRight size={19}/></button>
+          <div className="auth-divider"><span>or</span></div>
+          <button type="button" className="auth-option google-option" disabled={busy||!config.google} onClick={startGoogle}><span className="auth-option-icon google-mark" aria-hidden="true">G</span><span><strong>Continue with Google</strong><small>{config.google?'Use your Google account':'Google sign-in unavailable'}</small></span><ArrowRight size={19}/></button>
+        </div>:<>
     <form onSubmit={submit} key={mode+(codeStep?'-code':'')}>
       <fieldset disabled={busy}>{mode==='phone'?<><Field label="Mobile number" name="phone" type="tel" autoComplete="tel" required value={phone} readOnly={codeStep} onChange={e=>setPhone(e.target.value)} placeholder="+91 or 10-digit mobile"/>{!codeStep&&<Field label="Name (for new accounts)" name="name" autoComplete="name" maxLength={80}/>}</>:<Field label="Email" name="email" type="email" autoComplete="email" required value={email} readOnly={codeStep} onChange={e=>setEmail(e.target.value)}/>}
         {mode==='register'&&!codeStep&&<Field label="Name" name="name" autoComplete="name" required/>}
-        {codeStep&&<Field label={mode==='phone'?'SMS code':'Email code'} name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" required/>}
+        {codeStep&&<OtpBoxes label={mode==='phone'?'SMS code':'Email code'}/>}
         {(mode==='login'||mode==='register'&&!codeStep||mode==='reset'&&codeStep)&&<Field label={mode==='login'?'Password':'New password'} name="password" type="password"
           autoComplete={mode==='login'?'current-password':'new-password'} minLength={12} maxLength={128} required/>}
         {mode==='register'&&!codeStep&&<label className="check auth-consent"><input name="marketing" type="checkbox"/><span>Email me about new products and collections</span></label>}
         <button className="auth-submit">{busy?'Please wait…':mode==='login'?'Sign in':codeStep?'Verify code':mode==='phone'?'Send SMS code':'Email me a code'}</button>
       </fieldset>
     </form>
-    <div className="actions">{(mode==='login'||mode==='phone'&&emailMode==='login')?<><button className="text" disabled={busy} onClick={()=>choose('register')}>Create an account</button>
-      <button className="text" disabled={busy} onClick={()=>choose('reset')}>Forgot password?</button></>:
-      <button className="text" disabled={busy} onClick={()=>choose('login')}>Back to sign in</button>}
-      {codeStep&&<button className="text" disabled={busy} onClick={()=>setCodeStep(false)}>Change details or resend</button>}</div>
+          <div className="auth-form-links">
+            {mode==='login'&&<button type="button" className="text" disabled={busy} onClick={()=>choose('reset')}>Forgot password?</button>}
+            {codeStep&&<button type="button" className="text" disabled={busy} onClick={()=>setCodeStep(false)}>Change details or resend</button>}
+          </div>
+        </>}
+        <div className="auth-bottom">{emailMode==='register'?<>Already have an account? <button type="button" className="text" disabled={busy} onClick={()=>switchAccount('login')}>Sign in</button></>:<>New to SolveraDerma? <button type="button" className="text" disabled={busy} onClick={()=>switchAccount('register')}>Create an account</button></>}</div>
+        <Link className="auth-continue" to="/">Continue shopping <ArrowRight size={15}/></Link>
+      </div>
+    </section>
   </div>;
 }
 export function Wishlist(){
@@ -98,7 +127,7 @@ function CartContents({items}){
     </div>)}
   </section><section className="panel"><h2>Estimated subtotal</h2><p className="price">{money(total)}</p>
     <p className="muted">Delivery and tax are calculated for your confirmed address.</p>
-    {lines.every(row=>row.option&&row.quantity<=row.option.stock)?<Link to={ready&&!user?'/register?next=checkout':'/checkout'} className="button cart-add">{ready&&!user?'Register to checkout':'Continue to checkout'}</Link>:<p className="notice error">Please remove unavailable items or update the quantity.</p>}
+    {lines.every(row=>row.option&&row.quantity<=row.option.stock)?<Link to={ready&&!user?'/login?next=checkout':'/checkout'} className="button cart-add">{ready&&!user?'Sign in to checkout':'Continue to checkout'}</Link>:<p className="notice error">Please remove unavailable items or update the quantity.</p>}
   </section></div>;
 }
 export function Cart(){const {cart}=useStore();const ids=[...new Set(cart.map(row=>row.product))].sort().join(',');const record=useLoad(ids?'/products?ids='+encodeURIComponent(ids):null);return <><Heading title="Shopping bag"/>{ids?<Load record={record}>{items=><CartContents items={items}/>}</Load>:<CartContents items={[]}/>}</>;}
@@ -111,7 +140,7 @@ export function Breakdown({amounts}){
 export function Checkout(){
   const {user,ready,cart}=useStore();
   if(!ready)return <p>Loading checkout…</p>;
-  if(!user)return <Navigate to="/register?next=checkout" replace/>;
+  if(!user)return <Navigate to="/login?next=checkout" replace/>;
   if(!cart.length)return <Empty>Your bag is empty. <Link to="/shop">Browse the shop</Link></Empty>;
   return <SignedCheckout key={user.id}/>;
 }
@@ -198,7 +227,7 @@ function SignedCheckout(){
           {method==='cod'&&quote?.amounts.cod&&needsCode&&<>
             <button type="button" className="outline" onClick={sendCode}>{otp?'Resend verification code':verification==='email'?'Send email code':'Send phone code'}</button>
             {demo&&<p className="muted">Development code: {demo}</p>}
-            {otp&&<Field label={verification==='email'?'Email verification code':'Phone verification code'} value={code} pattern="[0-9]{6}" required inputMode="numeric" onChange={e=>setCode(e.target.value)}/>}
+            {otp&&<OtpBoxes label={verification==='email'?'Email verification code':'Phone verification code'} value={code} onChange={setCode}/>}
           </>}
           {method==='razorpay'&&<p className="muted">Payment options and available offers open after you select Pay Now. On a supported phone, select your UPI app in Razorpay; on desktop, scan the QR code.</p>}
           <Message {...message}/>
@@ -223,11 +252,11 @@ export function AccountLayout({children}){
   const {user,ready,logout}=useStore(),navigate=useNavigate();
   const [error,setError]=useState('');
   if(!ready)return <p>Loading account…</p>;
-  if(!user)return <AccountRequired/>;
+  if(!user)return <Navigate to="/" replace/>;
   const complete=Math.round([user.name,user.email,user.avatar,user.phone,user.dob,user.gender].filter(Boolean).length/6*100);
   return <div className="account-shell"><p className="breadcrumb"><Link to="/">Home</Link> / My account</p><div className="dashboard account-dashboard"><aside className="sidebar account-sidebar"><div className="account-identity"><div className="avatar">{user.avatar?<img src={user.avatar} alt="Your profile"/>:<UserRound size={30}/>}</div><div><strong>{user.name}</strong><small>{user.email||user.phone}</small><progress value={complete} max="100"/><small>{complete}% profile complete</small></div></div>
     <NavLink to="/account" end><UserRound size={19}/> My details</NavLink><NavLink to="/account/orders"><Truck size={19}/> My orders</NavLink><NavLink to="/account/addresses"><MapPin size={19}/> My addresses</NavLink><NavLink to="/wishlist"><Heart size={19}/> Wishlist</NavLink><NavLink to="/account/notifications"><Bell size={19}/> Notifications</NavLink><Link to="/help"><Headphones size={19}/> Contact</Link>
-    <button className="signout" onClick={()=>logout().then(()=>navigate('/')).catch(e=>setError(e.message))}><LogOut size={19}/> Sign out</button>
+    <Link className="signout" to="/signout"><LogOut size={19}/> Sign out</Link>
     <Message error={error}/>
   </aside><section className="account-main">{children}</section></div></div>;
 }
@@ -240,7 +269,7 @@ export function Notifications(){
 function VerifyAccountEmail(){
   const {setUser}=useStore(),[step,setStep]=useState(false),[message,setMessage]=useState({}),[busy,setBusy]=useState(false);
   async function submit(e){e.preventDefault();setBusy(true);setMessage({});const input=Object.fromEntries(new FormData(e.currentTarget));try{const data=await request('/account/email/'+(step?'verify':'start'),'POST',input);if(step)setUser(data);else{setStep(true);setMessage({note:data.demoCode?'Development code: '+data.demoCode:'Check your email for the verification code.'});}}catch(err){setMessage({error:err.message});}finally{setBusy(false);}}
-  return <section className="panel"><h2>Add verified email</h2><p>Receive order updates, invoices and password recovery by email.</p><form onSubmit={submit}><fieldset disabled={busy}>{step?<Field label="Email verification code" name="code" required pattern="[0-9]{6}" inputMode="numeric"/>:<Field label="Email address" name="email" type="email" required/>}<button>{step?'Verify email':'Send verification code'}</button>{step&&<button type="button" className="text" onClick={()=>setStep(false)}>Change email</button>}</fieldset></form><Message {...message}/></section>;
+  return <section className="panel"><h2>Add verified email</h2><p>Receive order updates, invoices and password recovery by email.</p><form onSubmit={submit}><fieldset disabled={busy}>{step?<OtpBoxes label="Email verification code"/>:<Field label="Email address" name="email" type="email" required/>}<button>{step?'Verify email':'Send verification code'}</button>{step&&<button type="button" className="text" onClick={()=>setStep(false)}>Change email</button>}</fieldset></form><Message {...message}/></section>;
 }
 export function Profile(){
   const {user,setUser,config}=useStore(),[message,setMessage]=useState({}),[busy,setBusy]=useState(false),location=useLocation();
@@ -340,7 +369,7 @@ export function OrderSummary({order,admin=false}){
 }
 export function PrintInvoice({admin=false}){
   const {id}=useParams(),record=useLoad((admin?'/admin':'')+'/orders/'+id),{user,ready}=useStore();
-  if(!ready)return <p>Loading…</p>;if(!user)return <AccountRequired/>;
+  if(!ready)return <p>Loading…</p>;if(!user)return <Navigate to="/" replace/>;
   return <Load record={record}>{order=>{
     if(!order.paidAt&&!['confirmed','processing','shipped','delivered'].includes(order.fulfillment))return <Empty>Invoice available after order confirmation.</Empty>;
     const a=order.address||{};

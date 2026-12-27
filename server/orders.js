@@ -46,7 +46,13 @@ export function priceBreakdown(lines,settings,postal,couponCode) {
   return {subtotal,discount,shipping,tax,total:subtotal-discount+shipping+tax,coupon:code||null,zone:zone.name,
     cod:settings.cod===true&&zone.cod===true,...(Number.isInteger(zone.deliveryMinDays)&&Number.isInteger(zone.deliveryMaxDays)?{deliveryMinDays:zone.deliveryMinDays,deliveryMaxDays:zone.deliveryMaxDays}:{})};
 }
-async function quote(input,session) {
+async function checkCoupon(user,code,session){
+  if(!code||!user)return;
+  const used=await User.exists({_id:user,redeemedCoupons:code}).session(session||null);
+  const historical=await Order.exists({user,'amounts.coupon':code}).session(session||null);
+  if(used||historical)fail(409,'You have already used this coupon. Each code can be used once per account.');
+}
+async function quote(input,session,user) {
   const ship=address(input.address),selected=itemsOf(input.items);
   if(!selected.length)fail(400,'Your bag is empty.');
   const catalog=await Product.find({_id:{$in:selected.map(row=>row.product)},...productPublic}).session(session||null).lean();
@@ -59,6 +65,7 @@ async function quote(input,session) {
   });
   const settings=await getSettings(session);
   const amounts=priceBreakdown(lines,settings,ship.postal,optional(input.coupon,'Coupon',40));
+  await checkCoupon(user,amounts.coupon,session);
   const codVerification=codVerificationMode();
   const fingerprint=hash(JSON.stringify({ship,lines,amounts}));
   const options=paymentChoices(amounts,{razorpay:razorpayEnabled,codVerification});
@@ -264,10 +271,10 @@ async function issueRefund(order) {
   await applyRefund(result);
 }
 export function orderRoutes(app) {
-  app.post('/api/checkout/quote',signed,async(req,res)=>{res.json(await quote(req.body||{}));});
+  app.post('/api/checkout/quote',signed,async(req,res)=>{res.json(await quote(req.body||{},null,req.user._id));});
   app.post('/api/checkout/cod',signed,async(req,res)=>{
     await rate('cod:'+req.user._id,6);
-    const staged=await quote(req.body||{});
+    const staged=await quote(req.body||{},null,req.user._id);
     if(!staged.amounts.cod)fail(400,'Cash on delivery is unavailable at this address.');
     await rate('cod-phone:'+staged.address.phone,4);
     const mode=staged.codVerification;
@@ -296,7 +303,7 @@ export function orderRoutes(app) {
         order=await txn(async session=>{
           const existing=await Order.findOne(key).session(session);
           if(existing)return sameOrder(existing);
-          const priced=await quote(input,session);
+          const priced=await quote(input,session,req.user._id);
           if(priced.fingerprint!==input.fingerprint)fail(409,'The quote changed. Review the new total.');
           const option=priced.paymentOptions.find(row=>row.id===choice);
           if(!option?.enabled||option.gateway!==input.method)fail(409,'This payment option is unavailable. Review payment choices again.');
@@ -305,6 +312,12 @@ export function orderRoutes(app) {
             if(!priced.amounts.cod)fail(400,'Cash on delivery is unavailable.');
             const otp=await consumeCode(match,session);
             if(otp.payload.fingerprint!==priced.fingerprint||(otp.payload.channel||'sms')!==mode)fail(409,'Address or items changed. Request another code.');
+          }
+          // Claim the code in the same transaction as the order; concurrent attempts
+          // for this account conflict on the same user document even for different items.
+          if(priced.amounts.coupon){
+            const claimed=await User.updateOne({_id:req.user._id,redeemedCoupons:{$ne:priced.amounts.coupon}},{$addToSet:{redeemedCoupons:priced.amounts.coupon}},{session});
+            if(!claimed.modifiedCount)fail(409,'You have already used this coupon.');
           }
           await takeStock(priced.lines,session);
           const cod=input.method==='cod';

@@ -43,7 +43,7 @@ try{
   await page.getByRole('button',{name:/Open shopping bag/}).click();
   await page.getByRole('dialog').getByRole('link',{name:'View Bag',exact:true}).click();
   await page.waitForURL('**/cart');
-  await page.getByRole('link',{name:'Continue to checkout'}).waitFor();
+  await page.getByRole('link',{name:'Sign in to checkout'}).waitFor();
   account=true;cart=[{product:id,variant:'v1',quantity:1}];
   await page.goto(origin+'/checkout');
   await page.getByRole('heading',{name:'Payment method'}).waitFor();

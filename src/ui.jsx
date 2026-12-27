@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-import {Link} from 'react-router-dom';
+import {Link,Navigate,useLocation} from 'react-router-dom';
 import {request} from './api';
 
 export function useLoad(path){
@@ -7,7 +7,7 @@ export function useLoad(path){
   useEffect(()=>{
     if(!path)return;
     let cancel=false;
-    request(path).then(data=>{if(!cancel)setState({path,data});}).catch(error=>{if(!cancel)setState({path,error:error.message});});
+    request(path).then(data=>{if(!cancel)setState({path,data});}).catch(error=>{if(!cancel)setState({path,error:error.message,status:error.status});});
     return ()=>{cancel=true;};
   },[path,version]);
   return {...(state.path===path?state:{}),reload:()=>refresh(n=>n+1)};
@@ -16,6 +16,8 @@ export function Message({error,note}){
   return error?<p className="notice error" role="alert">{error}</p>:note?<p className="notice" role="status">{note}</p>:null;
 }
 export function Load({record,children}){
+  const location=useLocation();
+  if(record.error&&[401,403,404].includes(record.status)&&/^\/(admin|account)(\/|$)/.test(location.pathname))return <Navigate to="/" replace/>;
   if(record.error)return <Message error={record.error}/>;
   return record.data===undefined?<p role="status">Loading…</p>:children(record.data);
 }

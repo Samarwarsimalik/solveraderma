@@ -6,6 +6,7 @@ const user={id:'admin1',role:'admin',name:'Admin',email:'admin@example.com',cart
 const inquiry={_id:'abcdef012345678901234567',name:'Customer',email:'customer@example.com',phone:'9876543210',message:'Please help with an order.',status:'new',createdAt:new Date().toISOString(),replies:[]};
 try{
   for(const width of [390,1440]){
+    inquiry.replies=[];
     const page=await browser.newPage({viewport:{width,height:900}});
     let admin=false,submitted=false;
     await page.route('**/api/**',async route=>{
@@ -22,10 +23,11 @@ try{
     });
     await page.goto(origin+'/login');
     await page.getByRole('button',{name:'Continue with email'}).waitFor();
-    await page.getByRole('button',{name:'Continue with phone'}).click();
+    await page.getByRole('button',{name:'Continue with mobile'}).click();
     await page.getByLabel('Mobile number',{exact:true}).waitFor();
-    await page.getByRole('button',{name:'Continue with email'}).click();
+    await page.getByRole('button',{name:'All sign-in options'}).click();
     await page.getByRole('button',{name:'Create an account'}).click();
+    await page.getByRole('button',{name:'Continue with email'}).click();
     assert(await page.getByLabel('Email me about new products and collections').isVisible());
     const check=await page.getByLabel('Email me about new products and collections').boundingBox(),button=await page.getByRole('button',{name:'Email me a code'}).boundingBox(),password=await page.getByLabel('New password').boundingBox();
     assert(password.y+password.height<=check.y&&check.y+check.height<=button.y);
@@ -37,11 +39,11 @@ try{
     await page.getByLabel('Your reply').fill('Thank you for your inquiry.');
     await page.getByRole('button',{name:'Send email reply'}).click();
     await page.getByText('Reply history',{exact:true}).waitFor();
-    await page.getByText('Thank you for your inquiry.',{exact:true}).waitFor();
+    await page.locator('.inquiry-message').filter({hasText:'Thank you for your inquiry.'}).waitFor();
     assert(submitted);
     await page.goto(origin+'/admin/products');
     await page.getByRole('heading',{name:'Products',exact:true}).waitFor();
-    assert.equal(await page.getByLabel('CSV file').count(),0);
+    assert.equal(await page.getByLabel('Select CSV file').count(),1);
     await page.close();
     console.log('Auth methods, consent order, footer, support replies and products verified at '+width+'px (mock API).');
   }

@@ -35,6 +35,7 @@ export function AdminLayout({children}){
       ['Tax','/admin/tax',Receipt,['admin']],
       ['Delivery','/admin/delivery',Truck,['admin']],
       ['Homepage banners','/admin/banners',PanelTop,['admin']],
+      ['Offer popup & announcement','/admin/promotion',Percent,['admin']],
       ['Journal banner','/admin/journal-banner',PenLine,['admin']],
       ['Contact & social','/admin/social',MessageCircle,['admin']],
       ['Help & policies','/admin/policies',FileText,['admin']],['About Us','/admin/about',FileText,['admin']],['Customer testimonials','/admin/testimonials',MessageCircle,['admin']],['Product reviews','/admin/reviews',MessageCircle,['admin']]
@@ -45,7 +46,7 @@ export function AdminLayout({children}){
     <div className={'admin-nav '+(expanded?'expanded':'')}>{groups.map(([label,links])=>{
       const allowed=links.filter(([,,,roles])=>roles.includes(user.role));
       return allowed.length?<div className="admin-nav-group" key={label}><p>{label}</p>{allowed.map(([name,path,Icon])=><NavLink key={path} to={path} end={path==='/admin'} onClick={()=>setExpanded(false)}><Icon size={18}/>{name}</NavLink>)}</div>:null;
-    })}<div className="admin-nav-group"><p>Account</p><Link to="/account"><UserRound size={18}/> My profile</Link><button className="admin-logout" onClick={()=>logout().then(()=>navigate('/login')).catch(e=>setError(e.message))}><LogOut size={18}/> Sign out</button><Message error={error}/></div></div>
+    })}<div className="admin-nav-group"><p>Account</p><Link to="/account"><UserRound size={18}/> My profile</Link><Link className="admin-logout" to="/signout"><LogOut size={18}/> Sign out</Link><Message error={error}/></div></div>
   </aside><div className="admin-main">{children}</div></div>;
 }
 const dateLabel=date=>new Date(date+'T00:00:00Z').toLocaleDateString('en-IN',{day:'numeric',month:'short',timeZone:'UTC'});
@@ -157,6 +158,23 @@ function MetaCatalogPanel(){
     </>}
   </section>;
 }
+function ProductCsvImport({onImported}){
+  const [file,setFile]=useState(null),[busy,setBusy]=useState(false),[result,setResult]=useState(null),[error,setError]=useState(''),[updateExisting,setUpdateExisting]=useState(false);
+  async function upload(e){
+    e.preventDefault();if(!file)return;setBusy(true);setResult(null);setError('');
+    try{
+      if(file.size>400000)throw Error('Choose a CSV smaller than 400 KB.');
+      const response=await request('/admin/products/import-csv','POST',{csv:await file.text(),updateExisting});
+      setResult(response);if(response.imported)onImported();
+    }catch(e){setError(e.message);}finally{setBusy(false);}
+  }
+  return <section className="panel csv-import-panel"><h2>Import products from CSV</h2><p>Upload up to 200 products, including descriptions, variants, specifications, features, FAQs, gallery and SEO. Images are optional. Maximum file size: 400 KB.</p>
+    <form onSubmit={upload} className="csv-import-controls"><Field label="Select CSV file"><input type="file" accept=".csv,text/csv" required disabled={busy} onChange={e=>{setFile(e.target.files[0]||null);setResult(null);setError('');}}/></Field><button disabled={busy||!file}>{busy?'Importing…':'Import products'}</button><a className="button outline" href="/product-import-template.csv" download>Download sample CSV</a></form>
+    <label className="check"><input type="checkbox" checked={updateExisting} disabled={busy} onChange={e=>setUpdateExisting(e.target.checked)}/> Update existing product details by SKU (preserves live prices, inventory, variants, URL and status)</label>
+    <Message error={error}/>
+    {result&&<div className="csv-import-result" role="status"><h3>{result.created??result.imported} created · {result.updated??0} updated · {result.failed} failed</h3><ul>{result.results.map(row=><li key={row.record}>{row.ok?<><Link to={'/admin/products/'+row.id}>{row.title}</Link> — {row.action||row.status}{!row.hasImages?' · No image':''}</>:<>Record {row.record}: {row.title||'Untitled'} — {row.error}</>}</li>)}</ul></div>}
+  </section>;
+}
 export function ContentList({blog=false}){
   const type=blog?'posts':'products',record=useLoad('/admin/'+type),[query,setQuery]=useState('');
   const label=blog?'Articles':'Products';
@@ -164,7 +182,7 @@ export function ContentList({blog=false}){
   async function remove(row){if(!confirm('Remove '+row.title+'? Products with order history will be archived.'))return;try{await request('/admin/'+type+'/'+row._id,'DELETE');record.reload();}catch(e){setError(e.message);}}
   return <><Heading title={label}><Link className="button" to={'/admin/'+type+'/new'}>New {blog?'article':'product'}</Link></Heading>
     <Message error={error}/>
-    {!blog&&<MetaCatalogPanel/>}
+    {!blog&&<><ProductCsvImport onImported={record.reload}/><MetaCatalogPanel/></>}
     <Field label={`Search ${label.toLowerCase()}`} value={query} onChange={event=>setQuery(event.target.value)}/>
     <Load record={record}>{rows=><div className="table-wrap"><table><thead><tr><th>Title</th><th>Category</th><th>Status</th><th>{blog?'Publication date':'Stock'}</th><th></th></tr></thead>
       <tbody>{rows.filter(row=>row.title.toLowerCase().includes(query.toLowerCase())).map(row=><tr key={row._id}>
@@ -228,9 +246,38 @@ function Rows({items,onChange,label,fields,empty={}}){
     <button type="button" className="outline" onClick={()=>onChange([...items,typeof empty==='function'?empty():{...empty}])}>Add {label}</button>
   </div>;
 }
+function ProductCsvFill({onFill,busy:disabled}){
+  const [file,setFile]=useState(null),[busy,setBusy]=useState(false),[results,setResults]=useState([]),[selected,setSelected]=useState(''),[error,setError]=useState('');
+  async function preview(){
+    if(!file)return;
+    setBusy(true);setError('');setResults([]);setSelected('');
+    try{
+      if(file.size>400000)throw Error('Choose a CSV smaller than 400 KB.');
+      const data=await request('/admin/products/preview-csv','POST',{csv:await file.text()});
+      const rows=data.results||[];setResults(rows);setSelected(String(rows.find(r=>r.ok)?.record||''));
+    }catch(e){setError(e.message);}finally{setBusy(false);}
+  }
+  const row=results.find(item=>item.ok&&String(item.record)===selected);
+  return <section className="panel csv-import-panel csv-form-fill">
+    <div><h2>Fill product from CSV</h2><p>Load a CSV, select a product, and review all fields below before saving. Nothing is published until you save.</p></div>
+    <div className="csv-import-controls">
+      <Field label="Product CSV file"><input type="file" accept=".csv,text/csv" disabled={busy||disabled} onChange={e=>{setFile(e.target.files[0]||null);setResults([]);setSelected('');setError('');}}/></Field>
+      <button type="button" disabled={!file||busy||disabled} onClick={preview}>{busy?'Reading CSV…':'Read CSV'}</button>
+      <a className="button outline" href="/product-import-template.csv" download>Download sample CSV</a>
+    </div>
+    <Message error={error}/>
+    {!!results.length&&<div className="csv-import-result">
+      <Field label="Select product from CSV"><select value={selected} disabled={busy||disabled} onChange={e=>setSelected(e.target.value)}><option value="">Select a product</option>{results.filter(r=>r.ok).map(r=><option key={r.record} value={r.record}>{r.title}</option>)}</select></Field>
+      {row&&<div className="csv-field-summary"><span>{row.product.variants.length} variants</span><span>{row.product.specs.length} specifications</span><span>{row.product.features.length} features</span><span>{row.product.faqs.length} FAQs</span><span>{row.product.images.length} images</span><span>{row.product.seo.title?'SEO included':'No SEO title'}</span></div>}
+      {results.filter(r=>!r.ok).map(r=><p key={r.record} className="danger">Record {r.record}: {r.error}</p>)}
+      <button type="button" disabled={!row||busy||disabled} onClick={()=>onFill(row.product)}>Fill product fields</button>
+      <p className="muted">For bulk import, use <Link to="/admin/products">Products</Link>.</p>
+    </div>}
+  </section>;
+}
 function EditContent({blog,initial,routeId}){
   const type=blog?'posts':'products';
-  const related=useLoad(blog?'/posts':'/products');
+  const related=useLoad(blog?'/posts':'/admin/products');
   const {config}=useStore(),navigate=useNavigate();
   const draftKey=type+'-'+routeId;
   const [form,setForm]=useState(()=>initial),[snapshot,setSnapshot]=useState(()=>JSON.stringify(initial)),
@@ -262,7 +309,7 @@ function EditContent({blog,initial,routeId}){
   async function save(event){
     event.preventDefault();setBusy(true);setMessage({});
     try{
-      const payload={...form,slug:form.slug||slugify(form.title)};
+      const payload={...form,slug:form.slug||slugify(form.title),tags:form.tags.map(x=>x.trim()).filter(Boolean),...(!blog&&{features:form.features.map(x=>x.trim()).filter(Boolean)})};
       const item=await request('/admin/'+type+(routeId==='new'?'':'/'+routeId),routeId==='new'?'POST':'PUT',payload);
       setSnapshot(JSON.stringify(item));setForm(item);
       await request('/admin/drafts/'+draftKey,'DELETE').catch(()=>{});
@@ -278,14 +325,18 @@ function EditContent({blog,initial,routeId}){
   }
   return <><Heading title={routeId==='new'?(blog?'New article':'New product'):(blog?'Edit article':'Edit product')}>
       <button className="outline" onClick={openPreview}>Preview page</button></Heading>
+    {!blog&&routeId==='new'&&<ProductCsvFill busy={busy} onFill={product=>{
+      if(dirty&&!window.confirm('Replace the current unsaved product fields with CSV data?'))return;
+      setForm({...blankProduct(),...product});setBodyKey(n=>n+1);setSourceMode(false);setRecover(null);setMessage({note:'CSV fields loaded. Review the product and save when ready.'});
+    }}/>}
     <Message {...message}/>
     {recover&&<div className="notice row"><span>An autosaved draft backup is available.</span><div className="actions">
       <button onClick={()=>{setForm(recover);setBodyKey(n=>n+1);setSourceMode(false);setRecover(null);}}>Restore</button>
       <button className="outline" onClick={()=>{setRecover(null);request('/admin/drafts/'+draftKey,'DELETE').catch(()=>{});}}>Discard</button>
     </div></div>}
-    <form onSubmit={save}><fieldset disabled={busy}><div className="editor-layout">
+    <form onSubmit={save} className={blog?undefined:"product-admin-form"}><fieldset disabled={busy}><div className="editor-layout">
       <div className="stack">
-        <section className="panel"><Field label="Title" value={form.title} required maxLength={150} onChange={e=>field('title',e.target.value)}/>
+        <section className="panel">{!blog&&<h2>Product information</h2>}<Field label="Title" value={form.title} required maxLength={150} onChange={e=>field('title',e.target.value)}/>
           <Field label="URL slug" value={form.slug} placeholder={slugify(form.title)} onChange={e=>field('slug',e.target.value)}/>
           <Field label={blog?'Excerpt':'Short description'}><RichEditor key={bodyKey+'-summary'} initial={(blog?form.excerpt:form.summary)||''} onChange={value=>field(blog?'excerpt':'summary',value)}/></Field>
           <h2>{blog?'Article content':'Product description'}</h2>
@@ -297,13 +348,14 @@ function EditContent({blog,initial,routeId}){
               empty={()=>({id:crypto.randomUUID(),label:'',sku:'',price:0,stock:0,compare:null})}
               fields={ [['label','Size / colour / option'],['sku','SKU'],['price','Selling price (₹)','money'],['compare','Compare-at price (₹)','money'],['stock','Stock','number']] }/>
           </section>
-          <section className="panel"><h2>Specifications and features</h2>
+          <section className="panel"><h2>Specifications</h2>
             <Rows items={form.specs} onChange={v=>field('specs',v)} fields={ [['name','Specification'],['value','Value']] } label="specification"/>
-            <Field label="Features, one per line"><textarea value={form.features.join('\n')} onChange={e=>field('features',e.target.value.split('\n'))}/></Field>
-            <Rows items={form.faqs} onChange={v=>field('faqs',v)} fields={ [['question','Question'],['answer','Answer','rich']] } label="FAQ"/>
+          </section>
+          <section className="panel"><h2>Product features</h2><Field label="Features, one per line"><textarea rows={6} value={form.features.join('\n')} onChange={e=>field('features',e.target.value.split('\n'))}/></Field><p className="muted">{form.features.filter(x=>x.trim()).length} / 30 features</p></section>
+          <section className="panel"><h2>Frequently asked questions</h2><Rows key={bodyKey+'-faqs'} items={form.faqs} onChange={v=>field('faqs',v)} fields={ [['question','Question'],['answer','Answer','rich']] } label="FAQ"/>
           </section>
         </>}
-        <section className="panel"><h2>{blog?'Featured image':'Product gallery'}</h2>
+        <section className="panel"><h2>{blog?'Featured image':'Product gallery (optional)'}</h2>
           {blog?<SingleImage label="Choose featured image" item={form.featured} onChange={item=>field('featured',item)}/>:
             <><GalleryFields images={form.images} onChange={value=>field('images',value)}/><VideoFields videos={form.videos||[]} onChange={value=>field('videos',value)}/></>}</section>
       </div>
@@ -326,7 +378,7 @@ function EditContent({blog,initial,routeId}){
         </section>
         <section className="panel"><h2>Search & social</h2>
           {[['title','SEO title',70],['description','Meta description',160],['canonical','Canonical HTTPS URL',500]].map(([key,label,max])=>
-            <Field key={key} label={label} maxLength={max} value={form.seo?.[key]||''} onChange={e=>field('seo',{...form.seo,[key]:e.target.value})}/>)}
+            <div key={key}><Field label={label}>{key==='description'?<textarea rows={3} maxLength={max} value={form.seo?.[key]||''} onChange={e=>field('seo',{...form.seo,[key]:e.target.value})}/>:<input maxLength={max} value={form.seo?.[key]||''} onChange={e=>field('seo',{...form.seo,[key]:e.target.value})}/>}</Field>{key!=='canonical'&&<small className="muted seo-count">{(form.seo?.[key]||'').length} / {max}</small>}</div>)}
           <SingleImage label="Choose social image" item={form.seo?.social} onChange={item=>field('seo',{...form.seo,social:item})}/>
         </section>
         {sourceMode&&<p className="muted">HTML source is validated by the server on save.</p>}
@@ -395,10 +447,27 @@ const settingsTabs={
   tax:{title:'Tax',description:'Configure the tax rate applied at checkout.',fields:['taxBps'],icon:Receipt},
   delivery:{title:'Delivery',description:'Manage shipping zones, fees, COD and return window.',fields:['zones','cod','returnDays'],icon:Truck},
   banners:{title:'Homepage banners',description:'Manage the storefront carousel and campaign links.',fields:['banners'],icon:PanelTop},
+  promotion:{title:'Offer popup & announcement',description:'Design home page promotions and the moving red offer bar.',fields:['promotion'],icon:Percent},
   'journal-banner':{title:'Journal banner',description:'Customize the headline, description and image at the top of the public journal.',fields:['journalBanner'],icon:PenLine},
   social:{title:'Contact & social',description:'Configure customer support and social channels.',fields:['social'],icon:MessageCircle},
   policies:{title:'Help & policies',description:'Manage information and policy pages.',fields:['policies'],icon:FileText}
 };
+function PromotionEditor({value,onChange}){
+  const change=(key,v)=>onChange({...value,[key]:v});
+  return <section className="panel promotion-editor"><div className="stack"><h2>Homepage offer popup</h2>
+    <label className="check"><input type="checkbox" checked={!!value.popup} onChange={e=>change('popup',e.target.checked)}/> Enable popup</label>
+    <Field label="Offer heading" maxLength={100} value={value.title||''} onChange={e=>change('title',e.target.value)}/>
+    <Field label="Offer description"><textarea rows={3} maxLength={500} value={value.description||''} onChange={e=>change('description',e.target.value)}/></Field>
+    <Field label="Coupon code (create it under Coupons first)" maxLength={40} value={value.code||''} onChange={e=>change('code',e.target.value.toUpperCase())}/>
+    <Field label="Button text" maxLength={40} value={value.button||''} onChange={e=>change('button',e.target.value)}/>
+    <Field label="Internal destination" placeholder="/shop" value={value.link||''} onChange={e=>change('link',e.target.value)}/>
+    <Field label="Theme"><select value={value.theme||'dark'} onChange={e=>change('theme',e.target.value)}><option value="dark">Warm brown</option><option value="cream">Ivory</option><option value="red">Deep red</option></select></Field>
+    <SingleImage label="Choose offer artwork" item={value.image} onChange={v=>change('image',v)}/>
+    <h2>Moving announcement bar</h2><label className="check"><input type="checkbox" checked={!!value.bar} onChange={e=>change('bar',e.target.checked)}/> Enable red offer bar</label>
+    <Field label="Announcement text" maxLength={220} value={value.announcement||''} onChange={e=>change('announcement',e.target.value)}/>
+    </div><div><h2>Live preview</h2>{value.bar&&<div className="offer-bar preview">{value.announcement||'Your offer announcement'}</div>}<div className={'offer-content offer-'+(value.theme||'dark')}>{value.image?.src&&<img src={value.image.src} alt={value.image.alt||''}/>}<div className="offer-copy"><h2>{value.title||'Your offer heading'}</h2><p>{value.description}</p>{value.code&&<strong className="offer-code">{value.code}</strong>}<span className="button">{value.button||'Shop now'}</span></div></div></div>
+  </section>;
+}
 function SettingsForm({initial,section}){
   const [form,setForm]=useState(initial),[message,setMessage]=useState({}),[busy,setBusy]=useState(false);
   const {refreshConfig}=useStore(),tab=settingsTabs[section];
@@ -417,7 +486,8 @@ function SettingsForm({initial,section}){
     <Message {...message}/>
     {taxonomy&&<><section className="panel"><h2>{tab.title} list</h2><Field label={tab.title+' · one per line'}><textarea rows={4} value={(form[section]||[]).join('\n')} onChange={e=>field(section,e.target.value.split('\n'))}/></Field><p className="muted">Use the same name in each product to include it in this group.</p></section>
     <section className="panel"><h2>Images & banners</h2><TaxonomyMedia names={form[section]||[]} rows={form[mediaKey]||[]} onChange={v=>field(mediaKey,v)}/></section></>}
-    {section==='banners'&&<section className="panel"><h2>Carousel banners</h2>{(form.banners||[]).map((b,i)=>{const change=(key,value)=>field('banners',form.banners.map((x,j)=>i===j?{...x,[key]:value}:x));return <div key={i} className="panel"><SingleImage label="Upload banner image" item={b.image} onChange={v=>change('image',v)}/><Field label="Headline" value={b.title} onChange={e=>change('title',e.target.value)}/><h3>Description</h3><RichEditor initial={b.description||''} onChange={value=>change('description',value)}/><Field label="Internal link (e.g. /shop)" value={b.link} onChange={e=>change('link',e.target.value)}/><button type="button" className="text" onClick={()=>field('banners',form.banners.filter((_,j)=>i!==j))}>Remove banner</button></div>;})}<button type="button" className="outline" disabled={(form.banners||[]).length>=8} onClick={()=>field('banners',[...(form.banners||[]),{title:'',description:'',link:'/shop',image:null}])}>Add banner</button></section>}
+    {section==='banners'&&<section className="panel"><h2>Carousel banners</h2>{(form.banners||[]).map((b,i)=>{const change=(key,value)=>field('banners',form.banners.map((x,j)=>i===j?{...x,[key]:value}:x));return <div key={i} className="panel"><div className="field-grid"><div><h3>Desktop image</h3><SingleImage label="Upload desktop banner" item={b.image} onChange={v=>change('image',v)}/></div><div><h3>Mobile image (optional)</h3><SingleImage label="Upload mobile banner" item={b.mobileImage} onChange={v=>change('mobileImage',v)}/></div></div><Field label="Headline" value={b.title} onChange={e=>change('title',e.target.value)}/><h3>Description</h3><RichEditor initial={b.description||''} onChange={value=>change('description',value)}/><Field label="Internal link (e.g. /shop)" value={b.link} onChange={e=>change('link',e.target.value)}/><button type="button" className="text" onClick={()=>field('banners',form.banners.filter((_,j)=>i!==j))}>Remove banner</button></div>;})}<button type="button" className="outline" disabled={(form.banners||[]).length>=8} onClick={()=>field('banners',[...(form.banners||[]),{title:'',description:'',link:'/shop',image:null}])}>Add banner</button></section>}
+    {section==='promotion'&&<PromotionEditor value={form.promotion||{}} onChange={v=>field('promotion',v)}/>}
     {section==='journal-banner'&&<section className="panel journal-settings">
       <div className="journal-settings-fields"><h2>Banner content</h2>
         <Field label="Headline" maxLength={100} placeholder={journalDefaults.title} value={form.journalBanner?.title||''} onChange={e=>field('journalBanner',{...form.journalBanner,title:e.target.value})}/>
@@ -442,7 +512,7 @@ function SettingsForm({initial,section}){
       <Rows items={form.zones||[]} onChange={value=>field('zones',value)} label="zone" empty={{name:'',prefix:'',fee:0,freeAbove:null,cod:false,deliveryMinDays:3,deliveryMaxDays:5}}
         fields={ [['name','Zone name'],['prefix','PIN code prefix (blank = All India)'],['fee','Delivery fee (₹)','money'],['freeAbove','Free shipping above (₹)','money'],['deliveryMinDays','Earliest delivery (calendar days)','number'],['deliveryMaxDays','Latest delivery (calendar days)','number'],['cod','Allow COD','checkbox']] }/>
     </section>}
-    {section==='coupons'&&<section className="panel"><h2>Discount codes</h2><p className="muted">Fixed discounts use paise in the amount field. Percentage discounts use whole percentages.</p>
+    {section==='coupons'&&<section className="panel"><h2>Discount codes</h2><p className="muted">Fixed discounts use paise in the amount field. Percentage discounts use whole percentages. Every code can be redeemed once per account, including existing orders.</p>
       <Rows items={form.coupons||[]} onChange={value=>field('coupons',value)} label="coupon" empty={{code:'',type:'fixed',amount:0,minimum:0,active:false}}
         fields={ [['code','Code'],['type','Discount type','select'],['amount','Amount','number'],['minimum','Minimum subtotal (₹)','money'],['expiresAt','Expires (local time)','datetime-local'],['active','Active coupon','checkbox']] }/>
     </section>}<div className="admin-save"><button>{busy?'Saving…':'Save '+tab.title.toLowerCase()}</button></div>

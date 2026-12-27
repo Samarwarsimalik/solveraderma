@@ -1,0 +1,9 @@
+title,category,price,sku,stock,description,status,slug,collection,variant,compare_at_price,image_url,image_alt,tags,summary,specifications,features,faqs,returns_eligible,related_products,seo_title,meta_description,canonical_url,social_image_url,gallery_videos,variants,publish_at,social_image_alt
+Example Hydration Serum,Skincare,499.99,EXAMPLE-SERUM-30,25,<p><strong>Your daily skincare essential.</strong></p><p>Replace this example description with your product information.</p>,draft,example-hydration-serum,Daily Essentials,30 ml,699.99,,,serum|hydration,<p>Example skincare serum.</p>,"Pack size: 30 ml
+Format: Serum","Compact 30 ml pack
+Serum format","Q: What is the pack size?
+A: 30 ml.
+
+Q: Is this a serum?
+A: Yes.",true,,Example Hydration Serum | SolveraDerma,"Explore the sample 30 ml hydration serum, specifications and product details.",https://solveraderma.com/shop/example-hydration-serum,,,,,
+Example Cleansing Gel,Skincare,299,EXAMPLE-GEL-50,15,,draft,example-cleansing-gel,,50 ml,,,,,,"{""Pack size"": ""50 ml""}","[""Gel format""]","[{""question"": ""What is the format?"", ""answer"": ""Gel.""}]",false,,Example Cleansing Gel | SolveraDerma,,,,,,,

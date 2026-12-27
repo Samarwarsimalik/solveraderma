@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { Audit,Draft,Media,Order,Post,Product,Settings,User,Inquiry,Outbox,About,Testimonial,Review,defaults,getSettings,postPublic,productPublic } from './models.js';
 import { env,fail,id,image,images,integer,list,optional,rate,richHtml,readRich,richPlain,seo,slug,text,txn,safeHttps,email } from './core.js';
 import { permit,signed,current } from './accounts.js';
+import {csvRecords} from './csv.js';
 
 const content=permit('admin','editor'),admin=permit('admin');
 const productFields={body:0,faqs:0,specs:0,features:0,related:0};
@@ -28,13 +29,115 @@ export function productEntry(input) {
   const publishAt=status==='scheduled'?new Date(input.publishAt):null;
   if(status==='scheduled'&&(!Number.isFinite(+publishAt)||+publishAt<=Date.now()))fail(400,'Choose a future publication date.');
   const videos=list(input.videos??[],'videos',6).map(v=>{if(!/^\/media\/[a-f0-9]{24}$/i.test(v.src||'')&&!safeHttps(v.src))fail(400,'Choose uploaded video or HTTPS video URL.');return {src:v.src,alt:optional(v.alt,'Video label',180)};});
-  if(['active','scheduled'].includes(status)&&(!gallery.length||!body))fail(400,'Active products require a gallery image and description.');
+  if(['active','scheduled'].includes(status)&&!body)fail(400,'Active products require a description. Gallery images are optional.');
   return {slug:slug(input.slug),title:text(input.title,'Product title',150),status,publishAt,videos,category:text(input.category,'Category',80),
     collection:optional(input.collection,'Collection',80),tags:list(input.tags??[],'tags',20).map(tag=>text(tag,'Tag',40)),
     summary:richHtml(input.summary),body,images:gallery,variants,
     features:list(input.features??[],'features',30).map(row=>text(row,'Feature',250)),
     specs:twoFields(input.specs,'specifications',30,'name','value'),faqs:uniqueFaqs(list(input.faqs??[],'FAQs',20).map(row=>({question:text(row.question,'Question',120),answer:richHtml(row.answer)}))),
     related:list(input.related??[],'related items',12).map(id),seo:seo(input.seo),returnsEligible:input.returnsEligible!==false};
+}
+// CSV prices are in INR, converted exactly to the internal minor units.
+function csvMoney(value,label,optional=false){
+  if(!value&&optional)return null;
+  if(!/^\d+(?:\.\d{1,2})?$/.test(value||''))fail(400,label+' must be an INR amount (e.g. 499.99).');
+  const [whole,fraction='']=value.split('.');
+  return Number(whole)*100+Number(fraction.padEnd(2,'0'));
+}
+// Structured cells accept JSON; human-friendly cells accept one item per line.
+function csvJson(value,label){
+  if(!value||!/^\s*[\[{]/.test(value))return null;
+  try{return JSON.parse(value);}catch{fail(400,'Invalid JSON in '+label+'.');}
+}
+const csvLines=value=>String(value||'').split(/\r?\n|\|/).map(s=>s.trim()).filter(Boolean);
+function csvItems(value,label){
+  const parsed=csvJson(value,label);
+  if(parsed!==null){if(!Array.isArray(parsed))fail(400,label+' must be a JSON array.');return parsed;}
+  return csvLines(value);
+}
+function csvSpecs(value){
+  const parsed=csvJson(value,'specifications');
+  if(parsed!==null){
+    if(Array.isArray(parsed))return parsed;
+    if(typeof parsed==='object')return Object.entries(parsed).map(([name,v])=>({name,value:String(v)}));
+    fail(400,'Specifications must be name: value lines or JSON.');
+  }
+  return csvLines(value).map(line=>{const i=line.indexOf(':');if(i<1)fail(400,'Use Name: value for each specification.');return {name:line.slice(0,i).trim(),value:line.slice(i+1).trim()};});
+}
+function csvFaqs(value){
+  const parsed=csvJson(value,'FAQs');
+  if(parsed!==null){if(!Array.isArray(parsed))fail(400,'FAQs must be a JSON array.');return parsed;}
+  if(!value)return [];
+  const result=[];let current=null,answer=false;
+  for(const line of value.split(/\r?\n/)){
+    if(/^\s*Q(?:uestion)?\s*:/i.test(line)){
+      if(current){if(!current.answer.trim())fail(400,'Each FAQ needs an answer.');result.push(current);}
+      current={question:line.replace(/^\s*Q(?:uestion)?\s*:\s*/i,''),answer:''};answer=false;
+    }else if(/^\s*A(?:nswer)?\s*:/i.test(line)&&current){
+      current.answer=line.replace(/^\s*A(?:nswer)?\s*:\s*/i,'');answer=true;
+    }else if(line.trim()&&current&&answer){current.answer+='\n'+line;}
+    else if(line.trim())fail(400,'Use Q: question followed by A: answer on separate lines.');
+  }
+  if(current){if(!current.answer.trim())fail(400,'Each FAQ needs an answer.');result.push(current);}
+  return result;
+}
+function csvPictures(value,label,alt=''){
+  return csvItems(value,label).map((item,i)=>typeof item==='string'?{src:item,alt:alt+(i&&alt?' — '+(i+1):'')}:item);
+}
+function csvBool(value){
+  if(!value)return true;
+  if(/^(true|yes|1)$/i.test(value))return true;
+  if(/^(false|no|0)$/i.test(value))return false;
+  fail(400,'Returns eligible must be true or false.');
+}
+function csvVariant(row){
+  const stock=String(row.stock??'');
+  if(!/^\d+$/.test(stock))fail(400,'Stock must be a non-negative whole number.');
+  return {label:row.label||row.variant||'Standard',sku:row.sku,price:csvMoney(String(row.price??''),'Price'),compare:csvMoney(String(row.compare_at_price??row.compare_price??row.compare??''),'Compare price',true),stock:Number(stock)};
+}
+const csvCompact=(value,max)=>String(value||'').length>max?String(value).slice(0,max).replace(/\s+\S*$/,'').replace(/[ ,;]+$/,''):String(value||'');
+export function csvProductEntry(row,related=[]){
+  const makeSlug=value=>String(value||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+  const body=row.description||row.body||row.summary||'';
+  const rawImages=row.images||row.image_url||row.image||'';
+  const gallery=csvPictures(rawImages,'images',row.image_alt||String(row.title||'').slice(0,160));
+  const generated=makeSlug(row.title+'-'+row.sku).slice(0,100).replace(/-$/,'');
+  const variants=row.variants?csvJson(row.variants,'variants'):[row];
+  if(!Array.isArray(variants)||!variants.length)fail(400,'Variants must be a non-empty JSON array.');
+  return productEntry({title:row.title,slug:row.slug||generated,category:row.category,collection:row.collection||'',status:row.status||(richPlain(body)?'active':'draft'),publishAt:row.publish_at,body,summary:row.summary||'',images:gallery,
+    tags:row.tags?csvItems(row.tags,'tags').flatMap(tag=>typeof tag==='string'?tag.split(',').map(s=>s.trim()).filter(Boolean):[tag]):[],
+    variants:variants.map(csvVariant),specs:csvSpecs(row.specifications||row.specs),features:csvItems(row.features,'features'),faqs:csvFaqs(row.faqs),
+    videos:csvPictures(row.gallery_videos||row.videos,'gallery videos'),related,returnsEligible:csvBool(row.returns_eligible),
+    seo:{title:csvCompact(row.seo_title,70),description:csvCompact(row.meta_description||row.seo_description,160),canonical:row.canonical_url||row.canonical||'',social:row.social_image_url?{src:row.social_image_url,alt:row.social_image_alt||''}:null}});
+}
+async function csvRelated(row,session){
+  const items=csvItems(row.related_products||row.related,'related products');
+  if(items.length>12)fail(400,'Use at most 12 related products.');
+  const ids=[];
+  for(const key of items){
+    if(typeof key!=='string')fail(400,'Related products must contain existing slugs or record IDs.');
+    const filter=/^[a-f0-9]{24}$/i.test(key)?{$or:[{_id:key},{slug:key}]}:{slug:key};
+    const found=await Product.findOne(filter).select('_id').session(session||null).lean();
+    if(!found)fail(400,'Related product not found: '+key);
+    if(!ids.includes(String(found._id)))ids.push(String(found._id));
+  }
+  return ids;
+}
+// Explicit enrichment of previously imported products. Do not replace commercial data
+// or erase existing values because optional CSV cells are blank.
+export function csvEnrichment(row,fields,previous){
+  const patch={};
+  for(const [key,headers] of Object.entries({
+    summary:['summary'],body:['description','body'],specs:['specifications','specs'],features:['features'],faqs:['faqs'],
+    images:['images','image_url','image'],videos:['gallery_videos','videos'],related:['related_products','related'],tags:['tags'],
+    title:['title'],category:['category'],collection:['collection'],returnsEligible:['returns_eligible']
+  }))if(headers.some(h=>row[h]))patch[key]=fields[key];
+  const seoPatch={};
+  for(const [key,headers] of Object.entries({title:['seo_title'],description:['meta_description','seo_description'],canonical:['canonical_url','canonical'],social:['social_image_url']}))
+    if(headers.some(h=>row[h]))seoPatch[key]=fields.seo[key];
+  if(Object.keys(seoPatch).length)patch.seo={...previous.seo,...seoPatch};
+  if(patch.related)patch.related=patch.related.filter(key=>String(key)!==String(previous._id));
+  return patch;
 }
 export function postEntry(input,previous) {
   const status=input.status;
@@ -59,6 +162,13 @@ export function journalBannerEntry(value){
   if(typeof value!=='object'||Array.isArray(value))fail(400,'Invalid journal banner.');
   return {title:optional(value.title,'Journal headline',100),description:optional(value.description,'Journal description',500),image:image(value.image)};
 }
+export function promotionEntry(value={}) {
+  const link=optional(value?.link,'Offer link',500);
+  if(link&&(!/^\/(?![\/\\])[^\\]*$/.test(link)||/[\x00-\x20]/.test(link)))fail(400,'Offer link must be an internal path.');
+  const code=optional(value?.code,'Offer coupon code',40).toUpperCase();
+  if(code&&!/^[A-Z0-9_-]+$/.test(code))fail(400,'Invalid offer coupon code.');
+  return {popup:value?.popup===true,bar:value?.bar===true,title:optional(value?.title,'Offer title',100),description:optional(value?.description,'Offer message',500),code,link,button:optional(value?.button,'Button label',40),image:image(value?.image),announcement:optional(value?.announcement,'Announcement',220),theme:['dark','cream','red'].includes(value?.theme)?value.theme:'dark'};
+}
 function settings(input) {
   const categories=list(input.categories??[],'categories',80).map(value=>text(value,'Category',80));
   const collections=list(input.collections??[],'collections',80).map(value=>text(value,'Collection',80));
@@ -80,10 +190,10 @@ function settings(input) {
   social.whatsapp=optional(input.social?.whatsapp,'WhatsApp',18);if(social.whatsapp&&!/^\+?[1-9]\d{7,14}$/.test(social.whatsapp))fail(400,'Enter WhatsApp number with country code.');
   social.phone=optional(input.social?.phone,'Support phone',30);if(social.phone&&!/^\+?[0-9 -]{7,25}$/.test(social.phone))fail(400,'Enter valid support phone.');social.address=optional(input.social?.address,'Support address',500);social.hours=optional(input.social?.hours,'Support hours',120);
   social.email=optional(input.social?.email,'Support email',254);if(social.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(social.email))fail(400,'Enter a valid support email.');
-  const banners=list(input.banners??[],'banners',8).map(row=>({image:image(row.image,true),title:text(row.title,'Banner title',100),description:richHtml(row.description),link:optional(row.link,'Banner link',500)})).map(row=>{if(row.link&&!/^\/(?![\/\\])[^\\]*$/.test(row.link))fail(400,'Banner link must be an internal path.');return row;});
+  const banners=list(input.banners??[],'banners',8).map(row=>({image:image(row.image,true),mobileImage:image(row.mobileImage),title:text(row.title,'Banner title',100),description:richHtml(row.description),link:optional(row.link,'Banner link',500)})).map(row=>{if(row.link&&!/^\/(?![\/\\])[^\\]*$/.test(row.link))fail(400,'Banner link must be an internal path.');return row;});
   const policies={};for(const key of ['terms','privacy','shipping','returns','help','faq'])policies[key]=richHtml(input.policies?.[key]);
   policies.faqItems=uniqueFaqs(list(input.policies?.faqItems??[],'FAQs',40).map(row=>({question:text(row.question,'Question',180),answer:richHtml(row.answer)})));
-  return {categoryMedia:taxonomy(input.categoryMedia,categories),collectionMedia:taxonomy(input.collectionMedia,collections),banners,...(Object.hasOwn(input,'journalBanner')?{journalBanner:journalBannerEntry(input.journalBanner)}:{}),social,policies,categories:[...new Set(categories)],collections:[...new Set(collections)],zones,coupons,taxBps:integer(input.taxBps,'Tax basis points',0,10000),
+  return {categoryMedia:taxonomy(input.categoryMedia,categories),collectionMedia:taxonomy(input.collectionMedia,collections),banners,promotion:promotionEntry(input.promotion),...(Object.hasOwn(input,'journalBanner')?{journalBanner:journalBannerEntry(input.journalBanner)}:{}),social,policies,categories:[...new Set(categories)],collections:[...new Set(collections)],zones,coupons,taxBps:integer(input.taxBps,'Tax basis points',0,10000),
     returnDays:integer(input.returnDays,'Return days',1,365),cod:input.cod===true};
 }
 export const MEDIA_PAGE_SIZE=60;
@@ -99,7 +209,7 @@ export function mediaReferenceChecks(mediaId){
   const query=(fields,extra={})=>({...extra,$or:fields.map(field=>({[field]:ref}))});
   const productFields=['images.src','videos.src','summary','body','features','specs.value','faqs.answer','seo.social.src'];
   const postFields=['featured.src','excerpt','body','seo.social.src'];
-  const settingsFields=['banners.image.src','banners.description','journalBanner.image.src','categoryMedia.image.src','categoryMedia.banner.src','categoryMedia.description','collectionMedia.image.src','collectionMedia.banner.src','collectionMedia.description','policies.terms','policies.privacy','policies.shipping','policies.returns','policies.help','policies.faq','policies.faqItems.answer'];
+  const settingsFields=['banners.image.src','banners.mobileImage.src','promotion.image.src','banners.description','journalBanner.image.src','categoryMedia.image.src','categoryMedia.banner.src','categoryMedia.description','collectionMedia.image.src','collectionMedia.banner.src','collectionMedia.description','policies.terms','policies.privacy','policies.shipping','policies.returns','policies.help','policies.faq','policies.faqItems.answer'];
   return [
     {model:Product,label:'a product',query:query(productFields)},
     {model:Post,label:'a journal article',query:query(postFields)},
@@ -192,7 +302,7 @@ export function catalog(app){
   });
   app.get('/api/config',async(req,res)=>{
     const cfg=await getSettings();
-    res.json({collections:cfg.collections,categories:cfg.categories,categoryMedia:(cfg.categoryMedia||[]).map(r=>({...r,description:readRich(r.description)})),collectionMedia:(cfg.collectionMedia||[]).map(r=>({...r,description:readRich(r.description)})),banners:(cfg.banners||[]).map(r=>({...r,description:readRich(r.description)})),journalBanner:cfg.journalBanner||null,social:cfg.social||{},policies:publicPolicies(cfg.policies),returnDays:cfg.returnDays,razorpay:Boolean(env.RAZORPAY_KEY_ID&&env.RAZORPAY_KEY_SECRET),google:Boolean(env.GOOGLE_CLIENT_ID&&env.GOOGLE_CLIENT_SECRET),online:Boolean(env.RAZORPAY_KEY_ID&&env.RAZORPAY_KEY_SECRET),phoneAuth:smsEnabled(),codRefundAvailable:refundStorageEnabled(),codPayoutAvailable:codPayoutEnabled(),cod:cfg.cod,
+    res.json({collections:cfg.collections,categories:cfg.categories,categoryMedia:(cfg.categoryMedia||[]).map(r=>({...r,description:readRich(r.description)})),collectionMedia:(cfg.collectionMedia||[]).map(r=>({...r,description:readRich(r.description)})),banners:(cfg.banners||[]).map(r=>({...r,description:readRich(r.description)})),promotion:cfg.promotion||null,journalBanner:cfg.journalBanner||null,social:cfg.social||{},policies:publicPolicies(cfg.policies),returnDays:cfg.returnDays,razorpay:Boolean(env.RAZORPAY_KEY_ID&&env.RAZORPAY_KEY_SECRET),google:Boolean(env.GOOGLE_CLIENT_ID&&env.GOOGLE_CLIENT_SECRET),online:Boolean(env.RAZORPAY_KEY_ID&&env.RAZORPAY_KEY_SECRET),phoneAuth:smsEnabled(),codRefundAvailable:refundStorageEnabled(),codPayoutAvailable:codPayoutEnabled(),cod:cfg.cod,
       map:{tile:env.MAP_TILE_URL||'https://tile.openstreetmap.org/{z}/{x}/{y}.png',attribution:env.MAP_TILE_ATTRIBUTION||'© OpenStreetMap contributors',reverse:Boolean(env.REVERSE_GEOCODE_URL)}});
   });
   app.post('/api/checkout/reverse',signed,async(req,res)=>{
@@ -274,6 +384,56 @@ export function catalog(app){
   });
   app.delete('/api/admin/drafts/:key',signed,content,async(req,res)=>{
     await Draft.deleteOne({user:req.user._id,key:text(req.params.key,'Draft ID',90)});res.json({ok:true});
+  });
+  function importRows(source){
+    if(typeof source!=='string'||Buffer.byteLength(source,'utf8')>400000)fail(400,'Choose a CSV file smaller than 400 KB.');
+    let rows;try{rows=csvRecords(source);}catch(error){fail(400,error.message);}
+    if(!rows.length)fail(400,'No product records found.');
+    return rows;
+  }
+  // Preview is read-only; the normal product save endpoint validates again.
+  app.post('/api/admin/products/preview-csv',signed,admin,async(req,res)=>{
+    await rate('csv-preview:'+req.user._id,30);
+    const rows=importRows(req.body?.csv),results=[];
+    for(const [index,row] of rows.entries()){
+      try{
+        const product=csvProductEntry(row,await csvRelated(row));
+        results.push({record:index+1,title:product.title,ok:true,product});
+      }catch(error){results.push({record:index+1,title:row.title,ok:false,error:error.status?error.message:'Could not validate record.'});}
+    }
+    res.json({results});
+  });
+  // Create is the default. Explicit enrichment matches an existing SKU and
+  // preserves live variants, prices, inventory, slug and publication status.
+  app.post('/api/admin/products/import-csv',signed,admin,async(req,res)=>{
+    await rate('csv-import:'+req.user._id,12);
+    const rows=importRows(req.body?.csv),updateExisting=req.body?.updateExisting===true;
+    const results=[];
+    for(const [index,row] of rows.entries()){
+      try{
+        const saved=await txn(async session=>{
+          const fields=csvProductEntry(row,await csvRelated(row,session));
+          const skus=fields.variants.map(v=>v.sku);
+          const matches=await Product.find({$or:[{slug:fields.slug},{'variants.sku':{$in:skus}}]}).session(session);
+          if(matches.length){
+            if(!updateExisting)fail(409,'A product with this slug or SKU already exists. Enable Update existing product details to enrich it.');
+            if(matches.length!==1||!matches[0].variants.some(v=>skus.includes(v.sku)))fail(409,'Slug belongs to another product or the SKUs match multiple products.');
+            const previous=matches[0],patch=csvEnrichment(row,fields,previous);
+            const item=await Product.findOneAndUpdate({_id:previous._id,version:previous.version},{$set:patch,$inc:{version:1}},{session,returnDocument:'after'});
+            if(!item)fail(409,'Product changed. Try again.');
+            await Audit.create([{actor:req.user._id,type:'products_update',entity:item._id,detail:{status:item.status,source:'csv',fields:Object.keys(patch)}}],{session});
+            return {item,action:'updated'};
+          }
+          const [item]=await Product.create([{...fields,announcePending:false}],{session});
+          await Audit.create([{actor:req.user._id,type:'products_create',entity:item._id,detail:{status:item.status,source:'csv'}}],{session});
+          return {item,action:'created'};
+        });
+        results.push({record:index+1,title:saved.item.title,slug:saved.item.slug,status:saved.item.status,ok:true,id:String(saved.item._id),hasImages:saved.item.images.length>0,action:saved.action});
+      }catch(error){
+        results.push({record:index+1,title:String(row.title||'').slice(0,150),ok:false,error:error.code===11000?'A product with this slug already exists.':error.status?error.message:'Product could not be saved. Try again.'});
+      }
+    }
+    res.json({imported:results.filter(r=>r.ok).length,created:results.filter(r=>r.action==='created').length,updated:results.filter(r=>r.action==='updated').length,failed:results.filter(r=>!r.ok).length,results});
   });
   for(const [key,Model,parse,guard] of [['products',Product,productEntry,admin],['posts',Post,postEntry,content]]){
     app.get('/api/admin/'+key,signed,guard,async(req,res)=>res.json(await Model.find().sort({updatedAt:-1}).limit(400).lean()));

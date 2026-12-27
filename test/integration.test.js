@@ -112,7 +112,8 @@ test('replica-set store: editor, COD, Razorpay webhook, inventory, roles, invoic
     assert.equal((await ask('/api/orders','POST',codInput,buyer,201)).data.order._id,cod._id);
     assert.equal(cod.payment,'due');assert.equal(cod.address.point,null);
     assert.equal((await ask('/api/me','GET',undefined,buyer)).data.addresses.length,1);
-    const withPin={...input,address:{...shipping,point:{lat:19.076,lng:72.8777}}};
+    await ask('/api/checkout/quote','POST',input,buyer,409);
+    const withPin={...input,coupon:'',address:{...shipping,point:{lat:19.076,lng:72.8777}}};
     const second=(await ask('/api/checkout/quote','POST',withPin,buyer)).data;
     await ask('/api/orders','POST',{...withPin,method:'stripe',fingerprint:second.fingerprint,requestId:randomUUID()},buyer,400);
     assert.deepEqual(second.paymentOptions.map(x=>x.id),['razorpay','cod']);

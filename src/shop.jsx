@@ -1,6 +1,6 @@
 import {uniqueFaqs} from '../shared/commerce.js';
 import {journalDefaults} from '../shared/journal.js';
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import {usePageSEO} from './seo.jsx';
 import {ProductReviews,TestimonialCard} from './reviews';
 import {HomeCarousel} from './home-carousel';
@@ -8,7 +8,7 @@ import skincareFallback from './assets/skincare-fallback.png';
 import storyPhoto from './assets/skincare-story.png';
 import campaignPhoto from './assets/skincare-campaign.png';
 import {Link,useParams,useSearchParams} from 'react-router-dom';
-import {ArrowUpRight,Heart,ShoppingBag,Search,Truck,Headphones,ShieldCheck,Play,Pause,ChevronLeft,ChevronRight,Mail,MessageCircle,Camera,Users,ArrowRight,ImageIcon} from 'lucide-react';
+import {ArrowUpRight,Heart,ShoppingBag,Search,Truck,Headphones,ShieldCheck,Play,Pause,ChevronLeft,ChevronRight,Mail,MessageCircle,Camera,Users,ArrowRight,ImageIcon,Eye,X,ZoomIn} from 'lucide-react';
 import {useStore} from './state';
 import {money} from './api';
 import {Empty,Field,Heading,Image,Load,Message,Rich,useLoad} from './ui';
@@ -25,7 +25,7 @@ function WishlistHeart({item,detail=false}){
 }
 export function Card({item,blog}){
   const photo=blog?item.featured:item.images?.[0];
-  const {add,cart,ready}=useStore(),[notice,setNotice]=useState('');
+  const {add,cart,ready}=useStore(),[notice,setNotice]=useState(''),[quick,setQuick]=useState(false);
   const inCart=cart.some(row=>row.product===item._id);
   const soldOut=!blog&&!(item.variants||[]).some(v=>v.stock>0);
   const stock=!blog?(item.variants||[]).reduce((sum,v)=>sum+Math.max(0,v.stock||0),0):0;
@@ -36,7 +36,7 @@ export function Card({item,blog}){
     <div className="card-copy"><p className="label">{item.category}</p><h3>{item.title}</h3>
       {blog?<><p className="blog-date">{item.publishAt?new Date(item.publishAt).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Kolkata'}):''}</p><p>{plain(item.excerpt)}</p></>:variant&&<p className="card-price">{item.variants.length>1?'From ':''}{money(variant.price)} {variant.compare&&<del>{money(variant.compare)}</del>}</p>}
       {!blog&&<p className={'stock-label '+(soldOut?'out':'')}>{soldOut?'Out of stock':stock+' in stock'}</p>}{blog&&<span className="read-more">Read article <ArrowUpRight size={15}/></span>}
-    </div></Link>{!blog&&<WishlistHeart item={item}/>}{!blog&&variant&&<div className="card-action">{soldOut?<button disabled>Coming soon</button>:item.variants.length===1?<button className="cart-add" disabled={!ready||!variant.stock} onClick={()=>setNotice(add(item._id,variant,1)?'Added to cart':'Quantity limit reached')}><ShoppingBag size={16}/>{variant.stock?'Add to Cart':'Coming soon'}</button>:<Link className="button outline" to={'/shop/'+item.slug}>Choose options</Link>}{notice&&<small role="status">{notice}</small>}{inCart&&<Link to="/cart" className="button outline view-bag"><ShoppingBag size={16}/> View Bag</Link>}</div>}</article>;
+    </div></Link>{!blog&&<WishlistHeart item={item}/>}{!blog&&variant&&<div className="card-action">{inCart?<Link to="/cart" className="button product-cta view-bag"><ShoppingBag size={17}/> View Bag <ArrowRight size={15}/></Link>:soldOut?<button className="product-cta" disabled>Coming soon</button>:item.variants.length===1?<button className="cart-add product-cta" disabled={!ready||!variant.stock} onClick={()=>{const success=add(item._id,variant,1);setNotice(success?'':'Quantity limit reached');}}><ShoppingBag size={17}/> Add to Cart</button>:<button className="product-cta cart-add" onClick={()=>setQuick(true)}>Choose options <ArrowRight size={16}/></button>}<button type="button" className="quick-view-button" onClick={()=>setQuick(true)}><Eye size={16}/> Quick view</button>{notice&&!inCart&&<small role="status">{notice}</small>}</div>}{quick&&<QuickView item={item} onClose={()=>setQuick(false)}/>}</article>;
 }
 export function Cards({items,blog}){return items.length?<div className={'cards '+(blog?'blog-grid':'')}>{items.map(item=><Card key={item._id} item={item} blog={blog}/>)}</div>:
   <Empty>{blog?'No articles found.':'No products found.'}</Empty>;}
@@ -69,7 +69,7 @@ function HomeHero({banners}){
   const move=delta=>setIndex(i=>(i+delta+banners.length)%banners.length);
   return <section className="home-hero full-image-banner" aria-label="Homepage promotions" onMouseEnter={()=>setHover(true)} onMouseLeave={()=>setHover(false)} onFocusCapture={()=>setFocus(true)} onBlurCapture={e=>{if(!e.currentTarget.contains(e.relatedTarget))setFocus(false);}}>
     <div className="home-hero-inner" key={active}>
-      <Link className="home-hero-image-link" to={banner.link||'/shop'} aria-label={banner.title||'Shop skincare'}><img className="home-hero-image banner-background" src={src} alt={banner.image?.alt||banner.title||''} fetchPriority="high"/></Link>
+      <Link className="home-hero-image-link" to={banner.link||'/shop'} aria-label={banner.title||'Shop skincare'}><picture>{banner.mobileImage?.src&&<source media="(max-width: 700px)" srcSet={banner.mobileImage.src}/>}<img className="home-hero-image banner-background" src={src} alt={banner.image?.alt||banner.title||''} fetchPriority="high"/></picture></Link>
     </div>
     {banners.length>1&&<div className="home-hero-arrows"><button type="button" onClick={()=>move(-1)} aria-label="Previous banner"><ChevronLeft size={24}/></button><button type="button" onClick={()=>move(1)} aria-label="Next banner"><ChevronRight size={24}/></button></div>}
     <div className="home-hero-caption"><div className="home-hero-copy"><h1>{banner.title}</h1><Rich html={banner.description}/></div><Link className="button home-primary" to={banner.link||'/shop'}>Explore now <ArrowRight size={18}/></Link></div>
@@ -142,42 +142,57 @@ export function Shop({blog=false}){
   const detail=(category?config.categoryMedia:config.collectionMedia)?.find(row=>row.name===name);
   return <><p className="breadcrumb"><Link to="/">Home</Link> / {blog?'Journal':name||'Shop'}</p>{blog?<JournalBanner banner={config.journalBanner}/>:name?<div className="taxonomy-banner full-image-banner"><div className="banner-copy"><h1>{name}</h1><Rich html={detail?.description||'Explore products in this selection.'}/></div><Image className="banner-background" image={detail?.banner||detail?.image} fallback={skincareFallback}/></div>:<Heading title="Shop all"/>}<Load record={record}>{items=><Catalog items={items} blog={blog}/>}</Load></>;
 }
-export function ProductView({item,preview=false}){
+function QuickView({item,onClose}){
+  const dialog=useRef(null),record=useLoad('/products/'+item.slug);
+  useEffect(()=>{const el=dialog.current;el.showModal();return()=>{if(el.open)el.close();};},[]);
+  return <dialog ref={dialog} className="quick-view-dialog" aria-label={'Quick view: '+item.title} onCancel={onClose} onClick={e=>{if(e.target===e.currentTarget)onClose();}}>
+    <div className="quick-view-inner"><button type="button" className="modal-close" aria-label="Close quick view" onClick={onClose}><X size={22}/></button>
+    <Load record={record}>{data=><ProductView item={data} quick onAdded={onClose}/>}</Load>
+    <Link to={'/shop/'+item.slug} className="quick-details" onClick={onClose}>View full product details <ArrowRight size={17}/></Link></div>
+  </dialog>;
+}
+function ZoomPhoto({image}){
+  const [zoom,setZoom]=useState(false);
+  return <button type="button" className={'zoom-photo '+(zoom?'is-zoomed':'')} aria-label={zoom?'Zoom out':'Zoom product image'} aria-pressed={zoom} onClick={()=>setZoom(v=>!v)} onPointerMove={e=>{if(e.pointerType==='touch')return;const r=e.currentTarget.getBoundingClientRect();e.currentTarget.style.setProperty('--zoom-x',((e.clientX-r.left)/r.width*100)+'%');e.currentTarget.style.setProperty('--zoom-y',((e.clientY-r.top)/r.height*100)+'%');}} onPointerLeave={e=>{if(e.pointerType!=='touch')setZoom(false);}}>
+    <Image image={image} fallback={skincareFallback}/><span className="zoom-hint"><ZoomIn size={18}/></span>
+  </button>;
+}
+export function ProductView({item,preview=false,quick=false,onAdded}){
   const {cart,add,ready}=useStore();
   const [position,setPosition]=useState(0);
   const gallery=[...(item.images||[]).map(x=>({...x,kind:"image"})),...(item.videos||[]).map(x=>({...x,kind:"video"}))];
   const active=gallery[position]||gallery[0];
   const [variantParams]=useSearchParams();
-  const linkedVariant=preview?null:variantParams.get('variant');
+  const linkedVariant=preview||quick?null:variantParams.get('variant');
   const [key,setKey]=useState(()=>item.variants.find(v=>v.id===linkedVariant)?.id||item.variants.find(v=>v.stock)?.id||item.variants[0]?.id);
   const [quantity,setQuantity]=useState(1),[message,setMessage]=useState({});
   useEffect(()=>{if(linkedVariant&&item.variants.some(v=>v.id===linkedVariant)){setKey(linkedVariant);setQuantity(1);}},[linkedVariant]);
-  const variant=item.variants.find(v=>v.id===key),inCart=cart.some(row=>row.product===item._id);
+  const variant=item.variants.find(v=>v.id===key),inCart=cart.find(row=>row.product===item._id&&row.variant===key);
   return <>
-    <section className="product-layout"><div className="gallery">{active?.kind==="video"?<video key={active.src} src={active.src} controls preload="metadata" className="gallery-video"/>:<Image image={active} fallback={skincareFallback}/>}
+    <section className="product-layout"><div className="gallery premium-gallery"><div className="gallery-main">{active?.kind==="video"?<video key={active.src} src={active.src} controls preload="metadata" className="gallery-video"/>:active?<ZoomPhoto key={active.src} image={active}/>:<div className="card-placeholder product-empty-image"><ImageIcon size={42}/><span>Image coming soon</span></div>}</div>
       {gallery.length>1&&<div className="thumbnails">{gallery.map((photo,index)=><button type="button" key={index} aria-label={photo.alt||'Product image '+(index+1)} aria-pressed={index===position} onClick={()=>setPosition(index)}>{photo.kind==="video"?<span className="video-thumb"><Play size={24}/></span>:<Image image={photo}/>}</button>)}</div>}
-    </div><div>
+    </div><div className="product-info">
       <p className="label">{item.category}{item.collection?' · '+item.collection:''}</p><h1>{item.title}</h1><Rich html={item.summary}/>
       {variant&&<>
-        <Field label="Option"><select value={key} onChange={e=>{setKey(e.target.value);setQuantity(1);}}>{item.variants.map(row=><option value={row.id} key={row.id}>{row.label}{row.stock?'':' — Sold out'}</option>)}</select></Field>
-        <p className="price">{money(variant.price)} {variant.compare&&<del>{money(variant.compare)}</del>}</p>
-        <p className="muted">SKU {variant.sku} · {variant.stock?variant.stock+' in stock':'Coming soon — out of stock'}</p>
-        {!preview&&<div className="actions"><input className="qty" aria-label="Quantity" type="number" min="1" max={Math.min(25,variant.stock)||1} value={quantity} onChange={e=>setQuantity(Number(e.target.value))}/>
-          <button className="cart-add" disabled={!ready||!variant.stock||!Number.isInteger(quantity)||quantity<1||quantity>Math.min(25,variant.stock)}
-            onClick={()=>setMessage(add(item._id,variant,quantity)?{note:'Added to cart.'}:{error:'Maximum available quantity reached.'})}><ShoppingBag size={17}/> {variant.stock?'Add to Cart':'Coming soon'}</button>
-          <WishlistHeart item={item} detail/>
+        <div className="product-pricing"><p className="price">{money(variant.price)} {variant.compare&&<del>{money(variant.compare)}</del>}</p>{variant.compare>variant.price&&<span className="product-saving">Save {Math.round((1-variant.price/variant.compare)*100)}%</span>}</div>
+        <div className="product-stock"><span className={variant.stock?'in-stock-dot':'out-stock-dot'}/>{variant.stock?variant.stock+' in stock':'Coming soon — out of stock'}<small>SKU {variant.sku}</small></div>
+        <Field label="Select option"><select value={key} onChange={e=>{setKey(e.target.value);setQuantity(1);setMessage({});}}>{item.variants.map(row=><option value={row.id} key={row.id}>{row.label}{row.stock?'':' — Sold out'}</option>)}</select></Field>
+        {!preview&&<div className="product-purchase">
+          {inCart?<div className="product-bag-status"><ShoppingBag size={17}/> {inCart.quantity} in your bag</div>:<label className="purchase-quantity">Quantity<input className="qty" aria-label="Quantity" type="number" min="1" max={Math.min(25,variant.stock)||1} value={quantity} onChange={e=>setQuantity(Number(e.target.value))}/></label>}
+          <div className="purchase-actions">{inCart?<Link className="button product-cta view-bag" to="/cart" onClick={onAdded}><ShoppingBag size={19}/> View Bag <ArrowRight size={17}/></Link>:<button className="cart-add product-cta" disabled={!ready||!variant.stock||!Number.isInteger(quantity)||quantity<1||quantity>Math.min(25,variant.stock)}
+            onClick={()=>{if(add(item._id,variant,quantity)){setMessage({});onAdded?.();}else setMessage({error:'Maximum available quantity reached.'});}}><ShoppingBag size={19}/> {variant.stock?'Add to Cart':'Coming soon'}</button>}
+          <WishlistHeart item={item} detail/></div>
         </div>}
       </>}
       <Message {...message}/>
-      {!preview&&inCart&&<Link className="button outline view-bag" to="/cart"><ShoppingBag size={18}/> View Bag</Link>}
     </div></section>
-    <section className="detail-content"><Rich html={item.body}/>
+    {!quick&&<section className="detail-content"><Rich html={item.body}/>
       {Boolean(item.features.length)&&<section><h2>Features</h2><ul>{item.features.map((item,i)=><li key={i}>{item}</li>)}</ul></section>}
       {Boolean(item.specs.length)&&<section><h2>Specifications</h2><dl>{item.specs.map((row,i)=><div key={i}><dt>{row.name}</dt><dd>{row.value}</dd></div>)}</dl></section>}
       {Boolean(item.faqs.length)&&<section><h2>FAQs</h2>{uniqueFaqs(item.faqs).map((row,i)=><details key={i}><summary>{row.question}</summary><Rich html={row.answer}/></details>)}</section>}
-    </section>
-    {!preview&&<ProductReviews product={item._id}/>}
-    {Boolean(item.relatedItems?.length)&&<section className="section"><h2>Related products</h2><Cards items={item.relatedItems}/></section>}
+    </section>}
+    {!preview&&!quick&&<ProductReviews product={item._id}/>}
+    {!quick&&Boolean(item.relatedItems?.length)&&<section className="section"><h2>Related products</h2><Cards items={item.relatedItems}/></section>}
   </>;
 }
 export function PostView({item,preview=false}){

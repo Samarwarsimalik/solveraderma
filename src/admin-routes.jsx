@@ -1,5 +1,5 @@
 import React from 'react';
-import {Route,Routes} from 'react-router-dom';
+import {Navigate,Route,Routes} from 'react-router-dom';
 import {Activity,AdminLayout,AdminOrder,AdminOrders,ContentEditor,ContentList,LibraryPage,Overview,People,SettingsPage,Inquiries} from './admin';
 import TrafficAnalytics from './admin-analytics';
 import {Empty} from './ui';
@@ -11,8 +11,8 @@ export default function AdminRoutes(){
     <Route path="posts" element={<ContentList blog/>}/><Route path="posts/:id" element={<ContentEditor blog/>}/>
     <Route path="orders" element={<AdminOrders/>}/><Route path="orders/:id" element={<AdminOrder/>}/>
     <Route path="media" element={<LibraryPage/>}/><Route path="settings" element={<SettingsPage/>}/>
-    {['categories','collections','coupons','tax','delivery','banners','journal-banner','social','policies'].map(section=><Route key={section} path={section} element={<SettingsPage section={section}/>}/>)}
+    {['categories','collections','coupons','tax','delivery','banners','promotion','journal-banner','social','policies'].map(section=><Route key={section} path={section} element={<SettingsPage section={section}/>}/>)}
     <Route path="users" element={<People/>}/><Route path="inquiries" element={<Inquiries/>}/><Route path="activity" element={<Activity/>}/>
-    <Route path="*" element={<Empty>Workspace page not found.</Empty>}/>
+    <Route path="*" element={<Navigate to="/" replace/>}/>
   </Routes></AdminLayout>;
 }

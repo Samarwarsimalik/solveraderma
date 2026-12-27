@@ -1,13 +1,13 @@
 import {uniqueFaqs} from '../shared/commerce.js';
 import {developerName,whatsappUrl} from '../shared/branding.js';
-import React,{lazy,Suspense,useEffect,useState} from 'react';
+import React,{lazy,Suspense,useEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {BrowserRouter,Link,NavLink,Route,Routes,useLocation,useNavigate} from 'react-router-dom';
+import {BrowserRouter,Link,NavLink,Navigate,Route,Routes,useLocation,useNavigate} from 'react-router-dom';
 import {Heart,ShoppingBag,UserRound,Search,Headphones,Camera,Users,Play,Mail,MessageCircle,Menu,X,ChevronDown,Phone,MapPin,Send} from 'lucide-react';
 import {Store,useStore} from './state';
 import {CartDrawer} from './cart-drawer';
 import {Detail,Home,HomeConnection,Shop,TaxonomyPage} from './shop';
-import {AccountLayout,Addresses,Auth,Cart,Checkout,OrderDetail,OrderHistory,PrintInvoice,Profile,Wishlist,Notifications} from './customer';
+import {AccountLayout,Addresses,Auth,SignOut,Cart,Checkout,OrderDetail,OrderHistory,PrintInvoice,Profile,Wishlist,Notifications} from './customer';
 import {Empty,Message,Heading,Rich,Field} from './ui';
 import {request} from './api';
 import {useAnalytics} from './analytics';
@@ -16,6 +16,7 @@ import {AboutPage} from './reviews';
 import {BrandLogo} from './brand';
 import './styles.css';
 import './banners.css';
+import './premium.css';
 import contactPhoto from './assets/skincare-campaign.png';
 
 function WhatsAppIcon({size=24}){
@@ -49,8 +50,35 @@ function Support({kind}){
     {kind==='help'&&<><ContactForm social={social}/><HomeConnection contactPage/></>}
   </section>;
 }
+function OfferBar({offer}){
+  if(!offer?.bar||!offer.announcement)return null;
+  return <div className="offer-bar"><Link to={offer.link||'/shop'} aria-label={offer.announcement}><div className="offer-track"><span>{offer.announcement}　 •　 {offer.announcement}　 •　 </span><span aria-hidden="true">{offer.announcement}　 •　 {offer.announcement}　 •　 </span></div></Link></div>;
+}
+function OfferPopup({offer}){
+  const ref=useRef(null),[copied,setCopied]=useState(false);
+  const signature=JSON.stringify(offer);
+  useEffect(()=>{
+    if(!offer?.popup||!offer.title)return;
+    let seen=false;try{seen=sessionStorage.getItem('sd-offer')===signature;}catch{}
+    if(seen)return;
+    const timer=setTimeout(()=>{if(!ref.current?.open&&!document.querySelector('dialog[open],.cart-drawer[aria-modal="true"]')){ref.current?.showModal();try{sessionStorage.setItem('sd-offer',signature);}catch{}}},1200);
+    return()=>{clearTimeout(timer);if(ref.current?.open)ref.current.close();};
+  },[signature]);
+  if(!offer?.popup||!offer.title)return null;
+  const close=()=>ref.current?.close();
+  return <dialog ref={ref} className="offer-dialog" aria-label={offer.title} onClick={e=>{if(e.target===e.currentTarget)close();}}>
+    <div className={'offer-content offer-'+(offer.theme||'dark')}><button className="modal-close" onClick={close} aria-label="Close offer"><X size={21}/></button>
+    {offer.image?.src&&<img src={offer.image.src} alt={offer.image.alt||''}/>}
+    <div className="offer-copy"><h2>{offer.title}</h2><p>{offer.description}</p>{offer.code&&<button type="button" className="offer-code" onClick={async()=>{try{await navigator.clipboard.writeText(offer.code);setCopied(true);}catch{setCopied(false);}}}>{offer.code} <small>{copied?'Copied':'Copy code'}</small></button>}<Link className="button" to={offer.link||'/shop'} onClick={close}>{offer.button||'Shop now'}</Link></div></div>
+  </dialog>;
+}
+function permittedAdmin(role,path){
+  if(role==='admin')return true;
+  const section=path.split('/')[2]||'';
+  return role==='staff'?['','orders','inquiries','activity'].includes(section):role==='editor'?['','posts','media'].includes(section):false;
+}
 function Layout(){
-  const {user,cart,error,config,openCart,closeCart}=useStore(),location=useLocation(),navigate=useNavigate();
+  const {user,ready,cart,error,config,openCart,closeCart}=useStore(),location=useLocation(),navigate=useNavigate();
   const seo=routeSEO(location.pathname,location.search);
   usePageSEO(seo.title,undefined,!seo.detail);
   useAnalytics(location,seo.detail?location.pathname.split('/').at(-1).replaceAll('-',' '):routeSEO(location.pathname).title||'SolveraDerma');
@@ -58,9 +86,11 @@ function Layout(){
   const social={...(config.social||{}),whatsapp:config.social?.whatsapp||''},admin=location.pathname.startsWith('/admin');
   useEffect(()=>{window.scrollTo(0,0);setMobile(false);closeCart();},[location.pathname,location.search]);
   const search=e=>{e.preventDefault();navigate('/shop?q='+encodeURIComponent(query));};
+  const protectedAccount=/^\/account(?:\/|$)/.test(location.pathname);
+  if(ready&&((admin&&!permittedAdmin(user?.role,location.pathname))||(protectedAccount&&!user)))return <Navigate to="/" replace/>;
   return <>
     {!admin&&<header className="site-header"><div className="top-strip"><span>Advance Skincare Solution</span><Link to="/account/orders">Track order</Link><Link to="/help">Contact</Link></div>
-    <div className="wrap header-row main-header">
+    <OfferBar offer={config.promotion}/><div className="wrap header-row main-header">
       <Link className="brand brand-wordmark" to="/" aria-label="Solvera Derma home"><BrandLogo decorative/></Link>
       <form className="header-search" onSubmit={search}><Search size={20}/><input aria-label="Search products" placeholder="Search products, collections and more" value={query} onChange={e=>setQuery(e.target.value)}/><button type="submit" aria-label="Search"><Search size={18}/></button></form>
       <nav aria-label="Account navigation" className="quick-links">
@@ -81,15 +111,17 @@ function Layout(){
         <Route path="/" element={<Home/>}/><Route path="/about" element={<AboutPage/>}/><Route path="/shop" element={<Shop/>}/><Route path="/shop/:slug" element={<Detail/>}/>
         <Route path="/categories" element={<TaxonomyPage/>}/><Route path="/collections" element={<TaxonomyPage collection/>}/>
         <Route path="/journal" element={<Shop blog/>}/><Route path="/journal/:slug" element={<Detail blog/>}/>
-        <Route path="/wishlist" element={<Wishlist/>}/><Route path="/cart" element={<Cart/>}/><Route path="/checkout" element={<Checkout/>}/><Route path="/login" element={<Auth key="login"/>}/><Route path="/register" element={<Auth key="register" register/>}/>
+        <Route path="/wishlist" element={<Wishlist/>}/><Route path="/cart" element={<Cart/>}/><Route path="/checkout" element={<Checkout/>}/><Route path="/login" element={<Auth key="login"/>}/><Route path="/register" element={<Auth key="register" register/>}/><Route path="/signout" element={<SignOut/>}/>
         <Route path="/account" element={account(Profile)}/><Route path="/account/addresses" element={account(Addresses)}/><Route path="/account/notifications" element={account(Notifications)}/>
         <Route path="/account/orders" element={account(OrderHistory)}/><Route path="/account/orders/:id" element={account(OrderDetail)}/><Route path="/account/orders/:id/invoice" element={<PrintInvoice/>}/><Route path="/admin/orders/:id/invoice" element={<PrintInvoice admin/>}/>
         {Object.keys(pages).map(kind=><Route key={kind} path={'/'+kind} element={<Support kind={kind}/>}/>)}
         <Route path="/admin/*" element={<Admin/>}/>
-        <Route path="*" element={<Empty>Page not found. <Link to="/">Return home</Link></Empty>}/>
+        <Route path="*" element={<Navigate to="/" replace/>}/>
       </Routes></Suspense>
     </main>
     {!admin&&<CartDrawer/>}
+    {location.pathname==='/'&&<OfferPopup offer={config.promotion}/>}
+    {!admin&&<nav className="mobile-dock" aria-label="Mobile shopping"><NavLink to="/" end><span>⌂</span>Home</NavLink><NavLink to="/shop"><Search size={20}/>Shop</NavLink><NavLink to="/wishlist"><Heart size={20}/>Saved</NavLink><button onClick={openCart}><ShoppingBag size={20}/>Bag ({cart.reduce((sum,row)=>sum+row.quantity,0)})</button><NavLink to={user?'/account':'/login'}><UserRound size={20}/>{user?'Account':'Sign in'}</NavLink></nav>}
     {!admin&&<footer className="site-footer"><div className="wrap footer-grid"><div><Link className="brand brand-wordmark" to="/" aria-label="Solvera Derma home"><BrandLogo decorative/></Link><p>Discover skincare products and build your everyday routine.</p><div className="social-links">{[['instagram',InstagramIcon],['youtube',YoutubeIcon],['facebook',Users]].map(([key,Icon])=>social[key]&&<a key={key} href={social[key]} target="_blank" rel="noreferrer" aria-label={key}><Icon size={23}/></a>)}{social.email&&<a href={'mailto:'+social.email} aria-label="Email"><Mail size={21}/></a>}{social.whatsapp&&<a href={'https://wa.me/'+social.whatsapp.replace(/\D/g,'')} target="_blank" rel="noreferrer" aria-label="WhatsApp"><WhatsAppIcon size={23}/></a>}</div></div>
       <div><h3>Explore</h3><Link to="/shop">Shop all</Link><Link to="/categories">Categories</Link><Link to="/collections">Collections</Link><Link to="/journal">Journal</Link><Link to="/about">About Us</Link></div>
       <div><h3>Customer care</h3><Link to="/help">Contact</Link><Link to="/faq">FAQs</Link><Link to="/account/orders">Track an order</Link><Link to="/shipping">Shipping</Link><Link to="/returns">Returns</Link></div>
