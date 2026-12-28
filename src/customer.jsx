@@ -148,7 +148,7 @@ function SignedCheckout(){
   const {user,setUser,cart,config,updateCart,flush}=useStore(),navigate=useNavigate();
   const saved=user.addresses||[],initial=initialAddress(user);
   const [savedId,setSavedId]=useState(initial.id);
-  const [address,setAddress]=useState(initial.value),[coupon,setCoupon]=useState(''),[quote,setQuote]=useState(null),
+  const [address,setAddress]=useState(initial.value),[coupon,setCoupon]=useState(''),[couponInput,setCouponInput]=useState(''),[couponPreview,setCouponPreview]=useState(null),[couponFeedback,setCouponFeedback]=useState({}),[addressFeedback,setAddressFeedback]=useState({}),[addressLabel,setAddressLabel]=useState('Home'),[quote,setQuote]=useState(null),
     [choice,setChoice]=useState(''),[otp,setOtp]=useState(false),[demo,setDemo]=useState(''),[code,setCode]=useState(''),
     [saveAddress,setSaveAddress]=useState(initial.save),[busy,setBusy]=useState(false),[message,setMessage]=useState({});
   const addressForm=useRef(null);
@@ -156,7 +156,7 @@ function SignedCheckout(){
   const catalogIds=[...new Set(cart.map(row=>row.product))].sort().join(',');
   const catalog=useLoad(catalogIds?'/products?ids='+encodeURIComponent(catalogIds):null);
   const previewLines=cart.map(line=>{const product=catalog.data?.find(p=>p._id===line.product),variant=product?.variants.find(v=>v.id===line.variant);return {...line,image:product?.images?.[0],title:product?.title,option:variant?.label,price:variant?.price};});
-  const summaryLines=quote?.lines||previewLines;
+  const summaryLines=quote?.lines||[...previewLines,...(couponPreview?.gift?[couponPreview.gift]:[])];
   const estimated=previewLines.reduce((sum,line)=>sum+(line.price||0)*line.quantity,0);
   const choices=quote?(quote.paymentOptions||paymentChoices(quote.amounts,{razorpay:config.razorpay})):paymentChoices({total:1,cod:config.cod===true},{razorpay:config.razorpay});
   const activeChoice=choice||choices.find(row=>row.enabled)?.id||'';
@@ -165,19 +165,48 @@ function SignedCheckout(){
   const method=chosen?.gateway;
   const verification=quote?.codVerification||'account',needsCode=verification!=='account';
   const cartIdentity=JSON.stringify(cart);
+  const [availableCoupons,setAvailableCoupons]=useState([]),[couponLoading,setCouponLoading]=useState(true),[couponError,setCouponError]=useState('');
+  useEffect(()=>{let live=true;setCouponLoading(true);setCouponError('');request('/checkout/coupons','POST',{items:JSON.parse(cartIdentity)}).then(r=>{if(live)setAvailableCoupons(r);}).catch(e=>{if(live){setAvailableCoupons([]);setCouponError(e.message);}}).finally(()=>{if(live)setCouponLoading(false);});return ()=>{live=false;};},[cartIdentity]);
   function clear(){setQuote(null);setOtp(false);setDemo('');setCode('');setMessage({});}
-  useEffect(()=>{clear();},[cartIdentity]);
+  useEffect(()=>{clear();setCoupon('');setCouponPreview(null);setCouponFeedback({});},[cartIdentity]);
   function setLocation(value){setAddress(value);clear();}
   function chooseAddress(id){
-    setSavedId(id);setSaveAddress(!id);
+    setSavedId(id);setSaveAddress(!id);setAddressFeedback({});setAddressLabel('Home');
     const entry=saved.find(a=>a.id===id);
     setLocation(entry?{...emptyAddress,...entry}:newAddress(user));
   }
-  const payload=()=>({items:cart,address,coupon});
-  async function calculate(event){
-    event?.preventDefault();if(locationBusy)return;setBusy(true);setMessage({});
+  async function saveNewAddress(){
+    if(locationBusy||!addressForm.current?.reportValidity())return;
+    setBusy(true);setAddressFeedback({});
     try{
-      await flush();const priced=await request('/checkout/quote','POST',payload());
+      const item=await request('/account/addresses','POST',{...address,label:addressLabel});
+      setUser(old=>({...old,addresses:[...(old.addresses||[]),item]}));
+      setSavedId(item.id);setAddress({...emptyAddress,...item});setSaveAddress(false);clear();
+      setAddressFeedback({note:'Address saved and selected.'});
+    }catch(error){setAddressFeedback({error:error.message});}finally{setBusy(false);}
+  }
+  const payload=()=>({items:cart,address,coupon,addressLabel});
+  async function applyCoupon(raw){
+    const next=String(raw||'').trim().toUpperCase();
+    if(!next){setCouponFeedback({error:'Enter a coupon code.'});return;}
+    const addressReady=!locationBusy&&addressForm.current?.checkValidity();
+    setBusy(true);setCouponFeedback({});setCouponInput(next);
+    try{
+      await flush();
+      const validated=await request('/checkout/coupon','POST',{items:cart,coupon:next});
+      setCoupon(validated.code);setCouponPreview(validated);clear();
+      setCouponFeedback({note:validated.gift?'Free gift applied to your order.':'Coupon applied.'});
+      if(addressReady)await calculate(null,validated.code);
+    }catch(error){setCouponFeedback({error:error.message});}finally{setBusy(false);}
+  }
+  async function removeCoupon(){
+    setCoupon('');setCouponInput('');setCouponPreview(null);setCouponFeedback({});clear();
+    if(!locationBusy&&addressForm.current?.checkValidity())await calculate(null,'');
+  }
+  async function calculate(event,couponOverride=coupon){
+    event?.preventDefault();if(locationBusy)return;setBusy(true);setMessage({});setQuote(null);
+    try{
+      await flush();const priced=await request('/checkout/quote','POST',{...payload(),coupon:couponOverride});
       setQuote(priced);setChoice(activeChoice||priced.paymentOptions?.find(o=>o.enabled)?.id||'');setOtp(false);setCode('');setDemo('');
     }catch(error){setMessage({error:error.message});}
     finally{setBusy(false);}
@@ -211,10 +240,15 @@ function SignedCheckout(){
   }
   return <><Heading title="Checkout"/><div className="columns checkout-columns">
     <section className="panel sticky checkout-payment"><div className="checkout-block-title"><h2>Order summary</h2><span>{cart.reduce((sum,line)=>sum+line.quantity,0)} items</span></div>
-      <div className="checkout-summary-lines">{summaryLines.map(line=><div className="checkout-summary-line" key={line.product+':'+line.variant}><Image image={line.image}/><div><strong>{line.title||'Loading product…'}</strong><small>{line.option||''} · Qty {line.quantity}</small></div>{Number.isFinite(line.price)&&<strong>{money(line.price*line.quantity)}</strong>}</div>)}</div>
-      {!quote?<div className="checkout-estimate"><div><strong>Subtotal</strong><strong>{catalog.data?money(estimated):'—'}</strong></div><small>Delivery and tax calculated after your address.</small></div>:<>
+      <div className="checkout-summary-lines">{summaryLines.map(line=><div className="checkout-summary-line" key={line.product+':'+line.variant+':'+(line.gift?'gift':'paid')}><Image image={line.image}/><div><strong>{line.title||'Loading product…'}</strong><small>{line.option||''} · Qty {line.quantity}</small></div>{Number.isFinite(line.price)&&<strong>{line.gift?'FREE':money(line.price*line.quantity)}</strong>}</div>)}</div>
+      {!quote?<div className="checkout-estimate"><div><strong>Subtotal</strong><strong>{catalog.data?money(estimated):'—'}</strong></div>{couponPreview?.discount>0&&<div><span>Coupon savings</span><strong>−{money(couponPreview.discount)}</strong></div>}<small>Delivery and tax calculated after your address.</small></div>:<>
         <Breakdown amounts={quote.amounts}/>{Number.isInteger(quote.amounts.deliveryMinDays)&&<p className="delivery-estimate"><Truck size={18}/> Estimated delivery: {quote.amounts.deliveryMinDays}–{quote.amounts.deliveryMaxDays} calendar days after confirmation</p>}
       </>}
+        <section className="checkout-coupon-list"><h3>Available offers</h3>{couponLoading?<p className="muted">Checking offers…</p>:couponError?<p className="muted">{couponError}</p>:!availableCoupons.length?<p className="muted">No available offers right now.</p>:availableCoupons.map(c=><div className="checkout-coupon-card" key={c.code}><div><strong>{c.code}</strong><p>{c.type==='gift'?(c.giftTitle||'Free product'):c.type==='percent'?c.amount+'% off':c.type==='fixed'?money(c.amount)+' off':'Advertised offer'}</p><small>{[c.minQuantity?'Buy '+c.minQuantity+' items':'',c.minimum?'Spend '+money(c.minimum):''].filter(Boolean).join(' · ')}</small>{c.reason&&<small>{c.reason}</small>}</div><button type="button" className="outline" disabled={busy||(!c.eligible&&coupon!==c.code)} onClick={()=>coupon===c.code?removeCoupon():applyCoupon(c.code)}>{coupon===c.code?'Remove':c.eligible?'Apply':'Unavailable'}</button></div>)}
+          <form className="checkout-coupon-entry" onSubmit={e=>{e.preventDefault();applyCoupon(couponInput);}}><Field label="Coupon code" value={couponInput} disabled={busy} maxLength={40} onChange={e=>setCouponInput(e.target.value.toUpperCase())}/><button type="submit" disabled={busy||!couponInput.trim()}>Apply coupon</button></form>
+          {coupon&&<div className="checkout-applied"><strong>{coupon} applied</strong><button type="button" className="text" disabled={busy} onClick={removeCoupon}>Remove coupon</button></div>}
+          <Message {...couponFeedback}/>
+        </section>
         <form onSubmit={place}><fieldset disabled={busy}>
           <div className="checkout-block-title payment-heading"><h3 className="payment-title">Payment method</h3><span><LockKeyhole size={14}/> Secure checkout</span></div>
           <div className="payment-options">{choices.map(option=><label key={option.id} className={'payment-option '+(activeChoice===option.id?'selected ':'')+(!option.enabled?'unavailable':'')}>
@@ -236,13 +270,18 @@ function SignedCheckout(){
         </fieldset></form>
     </section>
     <section className="panel checkout-address"><div className="checkout-block-title"><h2>Delivery address</h2><span><MapPin size={15}/> India</span></div>
-      {Boolean(saved.length)&&<Field label="Saved address"><select value={savedId} disabled={busy||locationBusy} onChange={e=>chooseAddress(e.target.value)}>
-        <option value="">Enter a new address</option>{saved.map(a=><option key={a.id} value={a.id}>{a.label} · {a.city} · {a.postal}</option>)}
-      </select></Field>}
+      {Boolean(saved.length)&&<div className="checkout-address-picker"><Field label="Saved address"><select value={savedId} disabled={busy||locationBusy} onChange={e=>chooseAddress(e.target.value)}>
+        <option value="" disabled>Select saved address</option>{saved.map(a=><option key={a.id} value={a.id}>{a.label} · {a.city} · {a.postal}</option>)}
+      </select></Field><button type="button" className="outline" disabled={busy||locationBusy||!savedId} onClick={()=>chooseAddress('')}>+ Add new address</button></div>}
       <form ref={addressForm} onSubmit={calculate}><fieldset disabled={busy}>
-        <AddressForm key={savedId} value={address} onChange={setLocation} onLookupBusy={setLocationBusy} location mapConfig={config.map||{}}/>
-        <Field label="Coupon code" value={coupon} onChange={e=>{setCoupon(e.target.value);clear();}}/>
-        <label className="check"><input type="checkbox" checked={saveAddress} onChange={e=>setSaveAddress(e.target.checked)}/> Save this address to my account</label>
+        {savedId?<div className="checkout-saved-address"><strong>{address.label||'Delivery address'} · {address.name}</strong><p>{[address.house,address.street,address.landmark,address.city,address.region,address.postal].filter(Boolean).join(', ')}</p><p>{address.phone}</p>{address.instructions&&<small>{address.instructions}</small>}</div>:<>
+          <h3>{saved.length?'Add new address':'Enter your delivery address'}</h3>
+          <Field label="Address label" value={addressLabel} maxLength={35} onChange={e=>setAddressLabel(e.target.value)}/>
+          <AddressForm key={savedId} value={address} onChange={setLocation} onLookupBusy={setLocationBusy} location mapConfig={config.map||{}}/>
+          <button className="outline" type="button" disabled={locationBusy} onClick={saveNewAddress}>Save address</button>
+          <label className="check"><input type="checkbox" checked={saveAddress} onChange={e=>setSaveAddress(e.target.checked)}/> Save this address to my account when ordering</label>
+        </>}
+        <Message {...addressFeedback}/>
         <button type="submit" disabled={locationBusy}>{busy?'Please wait…':'Review final total'}</button>
       </fieldset></form>
     </section>
@@ -255,7 +294,7 @@ export function AccountLayout({children}){
   if(!user)return <Navigate to="/" replace/>;
   const complete=Math.round([user.name,user.email,user.avatar,user.phone,user.dob,user.gender].filter(Boolean).length/6*100);
   return <div className="account-shell"><p className="breadcrumb"><Link to="/">Home</Link> / My account</p><div className="dashboard account-dashboard"><aside className="sidebar account-sidebar"><div className="account-identity"><div className="avatar">{user.avatar?<img src={user.avatar} alt="Your profile"/>:<UserRound size={30}/>}</div><div><strong>{user.name}</strong><small>{user.email||user.phone}</small><progress value={complete} max="100"/><small>{complete}% profile complete</small></div></div>
-    <NavLink to="/account" end><UserRound size={19}/> My details</NavLink><NavLink to="/account/orders"><Truck size={19}/> My orders</NavLink><NavLink to="/account/addresses"><MapPin size={19}/> My addresses</NavLink><NavLink to="/wishlist"><Heart size={19}/> Wishlist</NavLink><NavLink to="/account/notifications"><Bell size={19}/> Notifications</NavLink><Link to="/help"><Headphones size={19}/> Contact</Link>
+    <NavLink to="/account" end><UserRound size={19}/> My details</NavLink><NavLink to="/account/orders"><Truck size={19}/> My orders</NavLink><NavLink to="/consultation"><UserRound size={19}/> My consultations</NavLink><NavLink to="/account/addresses"><MapPin size={19}/> My addresses</NavLink><NavLink to="/wishlist"><Heart size={19}/> Wishlist</NavLink><NavLink to="/account/notifications"><Bell size={19}/> Notifications</NavLink><Link to="/help"><Headphones size={19}/> Contact</Link>
     <Link className="signout" to="/signout"><LogOut size={19}/> Sign out</Link>
     <Message error={error}/>
   </aside><section className="account-main">{children}</section></div></div>;

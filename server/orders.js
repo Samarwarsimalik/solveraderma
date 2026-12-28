@@ -7,7 +7,7 @@ import {stripeDetails} from './payment-details.js';
 import Stripe from 'stripe';
 import PDFDocument from 'pdfkit';
 import { randomUUID } from 'node:crypto';
-import { Audit,Order,Product,User,Media,getSettings,productPublic } from './models.js';
+import { Audit,Order,Product,User,Media,Settings,getSettings,productPublic } from './models.js';
 import { address,env,fail,hash,hasRealEmail,id,integer,list,optional,origin,rate,text,txn } from './core.js';
 import { consumeCode,issueCod,permit,signed,validateCode } from './accounts.js';
 import { notice } from './notify.js';
@@ -31,41 +31,88 @@ function itemsOf(raw) {
   });
 }
 
+export const normalizeCouponCode=value=>String(value||'').trim().toUpperCase();
+export function couponEligibilityReason(coupon,lines,now=Date.now()){
+  if(!coupon)return 'Coupon code not found. Check the code and try again.';
+  if(!coupon.active)return 'This coupon is not active.';
+  if(coupon.expiresAt&&(!Number.isFinite(+new Date(coupon.expiresAt))||+new Date(coupon.expiresAt)<=now))return 'This coupon has expired.';
+  const paid=lines.filter(l=>!l.gift);
+  const quantity=paid.reduce((sum,l)=>sum+l.quantity,0),subtotal=paid.reduce((sum,l)=>sum+l.price*l.quantity,0);
+  const reasons=[];
+  if(quantity<(coupon.minQuantity||0))reasons.push('Add '+(coupon.minQuantity-quantity)+' more paid item(s)');
+  if(subtotal<(coupon.minimum||0))reasons.push('Spend '+money(coupon.minimum-subtotal)+' more on paid products');
+  return reasons.length?reasons.join(' and ')+' to use this coupon.':'';
+}
+export function couponEligibility(coupon,lines,now=Date.now()){
+  return !couponEligibilityReason(coupon,lines,now);
+}
+function findCoupon(settings,code){
+  return (settings.coupons||[]).find(row=>normalizeCouponCode(row.code)===code);
+}
 export function priceBreakdown(lines,settings,postal,couponCode) {
   const subtotal=lines.reduce((sum,line)=>sum+line.price*line.quantity,0);
   const pin=String(postal).trim().toUpperCase();
   if(!/^[1-9]\d{5}$/.test(pin))fail(400,'Delivery is unavailable for this postcode. Enter a valid Indian PIN code.');
   const zone=[...(settings.zones||[])].sort((a,b)=>String(b.prefix||'').length-String(a.prefix||'').length).find(row=>pin.startsWith(String(row.prefix||'').toUpperCase()));
   if(!zone) fail(400,'Delivery is unavailable for this postcode.');
-  const code=(couponCode||'').trim().toUpperCase();
-  const coupon=code&&(settings.coupons||[]).find(row=>row.code===code&&row.active&&(!row.expiresAt||+new Date(row.expiresAt)>Date.now()));
-  if(code&&(!coupon||subtotal<(coupon.minimum||0)))fail(400,'Coupon is invalid or does not meet the minimum order value.');
-  const discount=coupon?Math.min(subtotal,coupon.type==='percent'?Math.round(subtotal*coupon.amount/100):coupon.amount):0;
+  const code=normalizeCouponCode(couponCode);
+  const coupon=code&&findCoupon(settings,code);
+  if(code){const reason=couponEligibilityReason(coupon,lines);if(reason)fail(400,reason);}
+  const discount=coupon&&coupon.type!=='gift'?Math.min(subtotal,coupon.type==='percent'?Math.round(subtotal*coupon.amount/100):coupon.amount):0;
   const shipping=zone.freeAbove!=null&&subtotal-discount>=zone.freeAbove?0:zone.fee;
   const tax=Math.round((subtotal-discount+shipping)*(settings.taxBps||0)/10000);
   return {subtotal,discount,shipping,tax,total:subtotal-discount+shipping+tax,coupon:code||null,zone:zone.name,
     cod:settings.cod===true&&zone.cod===true,...(Number.isInteger(zone.deliveryMinDays)&&Number.isInteger(zone.deliveryMaxDays)?{deliveryMinDays:zone.deliveryMinDays,deliveryMaxDays:zone.deliveryMaxDays}:{})};
 }
-async function checkCoupon(user,code,session){
-  if(!code||!user)return;
-  const used=await User.exists({_id:user,redeemedCoupons:code}).session(session||null);
-  const historical=await Order.exists({user,'amounts.coupon':code}).session(session||null);
-  if(used||historical)fail(409,'You have already used this coupon. Each code can be used once per account.');
+export function couponLimitReason(coupon,accountUses,totalUses){
+  const accountLimit=coupon.perAccountLimit??1,totalLimit=coupon.totalLimit??0;
+  if(accountLimit>0&&accountUses>=accountLimit)return 'You have reached the usage limit for this coupon ('+accountLimit+' per account).';
+  if(totalLimit>0&&totalUses>=totalLimit)return 'This coupon has reached its total usage limit.';
+  return '';
 }
-async function quote(input,session,user) {
-  const ship=address(input.address),selected=itemsOf(input.items);
+async function usageReason(user,coupon,session){
+  if(!coupon||!user)return '';
+  const code=normalizeCouponCode(coupon.code);
+  const accountLimit=coupon.perAccountLimit??1,totalLimit=coupon.totalLimit??0;
+  const accountUses=accountLimit>0?await Order.countDocuments({user,'amounts.coupon':code}).session(session||null):0;
+  const legacy=accountLimit>0&&!accountUses?await User.exists({_id:user,redeemedCoupons:code}).session(session||null):null;
+  const totalUses=totalLimit>0?await Order.countDocuments({'amounts.coupon':code}).session(session||null):0;
+  return couponLimitReason(coupon,Math.max(accountUses,legacy?1:0),totalUses);
+}
+async function checkCoupon(user,coupon,session){
+  const reason=await usageReason(user,coupon,session);
+  if(reason)fail(409,reason);
+}
+async function paidLines(items,session) {
+  const selected=itemsOf(items);
   if(!selected.length)fail(400,'Your bag is empty.');
   const catalog=await Product.find({_id:{$in:selected.map(row=>row.product)},...productPublic}).session(session||null).lean();
   const byId=new Map(catalog.map(product=>[String(product._id),product]));
-  const lines=selected.map(row=>{
+  return selected.map(row=>{
     const product=byId.get(row.product), variant=product?.variants.find(v=>v.id===row.variant);
     if(!variant||variant.stock<row.quantity)fail(409,'An item is sold out or has insufficient stock. Review your bag.');
     return {...row,title:product.title,option:variant.label,sku:variant.sku,price:variant.price,image:product.images?.[0]||null,
       returnsEligible:product.returnsEligible!==false};
   });
+}
+async function giftLine(coupon,lines,session){
+  const product=await Product.findOne({_id:coupon.giftProduct,...productPublic}).session(session||null).lean();
+  const variant=product?.variants.find(v=>v.id===coupon.giftVariant);
+  const already=lines.filter(l=>l.product===String(product?._id)&&l.variant===variant?.id).reduce((n,l)=>n+l.quantity,0);
+  if(!variant||variant.stock<already+1)return null;
+  return {product:String(product._id),variant:variant.id,quantity:1,title:product.title+' (Free gift)',option:variant.label,sku:variant.sku,price:0,stockPrice:variant.price,gift:true,image:product.images?.[0]||null,returnsEligible:true};
+}
+async function quote(input,session,user) {
+  const ship=address(input.address),lines=await paidLines(input.items,session);
   const settings=await getSettings(session);
   const amounts=priceBreakdown(lines,settings,ship.postal,optional(input.coupon,'Coupon',40));
-  await checkCoupon(user,amounts.coupon,session);
+  const coupon=amounts.coupon&&findCoupon(settings,amounts.coupon);
+  await checkCoupon(user,coupon,session);
+  if(coupon?.type==='gift'){
+    const gift=await giftLine(coupon,lines,session);
+    if(!gift)fail(409,'The free gift is unavailable or out of stock. Choose another offer.');
+    lines.push(gift);
+  }
   const codVerification=codVerificationMode();
   const fingerprint=hash(JSON.stringify({ship,lines,amounts}));
   const options=paymentChoices(amounts,{razorpay:razorpayEnabled,codVerification});
@@ -74,7 +121,7 @@ async function quote(input,session,user) {
 }
 async function takeStock(lines,session) {
   for(const line of lines) {
-    const result=await Product.updateOne({_id:line.product,status:'active',variants:{$elemMatch:{id:line.variant,stock:{$gte:line.quantity},price:line.price}}},
+    const result=await Product.updateOne({_id:line.product,status:'active',variants:{$elemMatch:{id:line.variant,stock:{$gte:line.quantity},price:line.gift?line.stockPrice:line.price}}},
       {$inc:{'variants.$.stock':-line.quantity,version:1}},{session});
     if(!result.modifiedCount)fail(409,'Inventory or price changed. Review the total again.');
     await Audit.create([{type:'stock_reserved',entity:line.product,detail:{sku:line.sku,quantity:line.quantity}}],{session});
@@ -271,6 +318,40 @@ async function issueRefund(order) {
   await applyRefund(result);
 }
 export function orderRoutes(app) {
+  app.post('/api/checkout/coupons',signed,async(req,res)=>{
+    const lines=await paidLines(req.body?.items,null),settings=await getSettings();
+    const promotion=settings.promotion||{}, advertised=(promotion.popup||promotion.bar)?normalizeCouponCode(promotion.code):'';
+    const choices=[];
+    for(const c of settings.coupons||[]){
+      const code=normalizeCouponCode(c.code);
+      if(c.showAtCheckout===false||(!c.active&&code!==advertised))continue;
+      const expired=c.expiresAt&&+new Date(c.expiresAt)<=Date.now();
+      if(expired&&code!==advertised)continue;
+      let reason=couponEligibilityReason(c,lines);
+      if(!reason)reason=await usageReason(req.user._id,c,null);
+      const gift=c.type==='gift'&&!reason?await giftLine(c,lines,null):null;
+      if(!reason&&c.type==='gift'&&!gift)reason='The free gift is unavailable or out of stock.';
+      choices.push({code,type:c.type,amount:c.amount,minimum:c.minimum||0,minQuantity:c.minQuantity||0,giftTitle:gift?.title||'',eligible:!reason,reason,advertised:code===advertised});
+    }
+    // A promotional banner is not a coupon: expose missing advertised setup
+    // rather than granting an unconfigured discount or silently hiding it.
+    if(advertised&&!findCoupon(settings,advertised))choices.push({code:advertised,eligible:false,reason:'This advertised coupon has not been configured yet.',advertised:true});
+    choices.sort((a,b)=>Number(b.advertised)-Number(a.advertised));
+    res.json(choices);
+  });
+  app.post('/api/checkout/coupon',signed,async(req,res)=>{
+    const code=normalizeCouponCode(optional(req.body?.coupon,'Coupon',40));
+    if(!code)fail(400,'Enter a coupon code.');
+    const lines=await paidLines(req.body?.items,null),settings=await getSettings();
+    const coupon=findCoupon(settings,code),reason=couponEligibilityReason(coupon,lines);
+    if(reason)fail(400,reason);
+    await checkCoupon(req.user._id,coupon,null);
+    const gift=coupon.type==='gift'?await giftLine(coupon,lines,null):null;
+    if(coupon.type==='gift'&&!gift)fail(409,'The free gift is unavailable or out of stock. Choose another offer.');
+    const subtotal=lines.reduce((sum,line)=>sum+line.price*line.quantity,0);
+    const discount=gift?0:Math.min(subtotal,coupon.type==='percent'?Math.round(subtotal*coupon.amount/100):coupon.amount);
+    res.json({code,gift,discount});
+  });
   app.post('/api/checkout/quote',signed,async(req,res)=>{res.json(await quote(req.body||{},null,req.user._id));});
   app.post('/api/checkout/cod',signed,async(req,res)=>{
     await rate('cod:'+req.user._id,6);
@@ -313,11 +394,14 @@ export function orderRoutes(app) {
             const otp=await consumeCode(match,session);
             if(otp.payload.fingerprint!==priced.fingerprint||(otp.payload.channel||'sms')!==mode)fail(409,'Address or items changed. Request another code.');
           }
-          // Claim the code in the same transaction as the order; concurrent attempts
-          // for this account conflict on the same user document even for different items.
+          // Serialize account claims and global limited claims in this transaction.
+          // Concurrent transactions re-run quote/limit checks after a write conflict.
           if(priced.amounts.coupon){
-            const claimed=await User.updateOne({_id:req.user._id,redeemedCoupons:{$ne:priced.amounts.coupon}},{$addToSet:{redeemedCoupons:priced.amounts.coupon}},{session});
-            if(!claimed.modifiedCount)fail(409,'You have already used this coupon.');
+            const rule=findCoupon(await getSettings(session),priced.amounts.coupon);
+            if(rule?.totalLimit>0){
+              await Settings.updateOne({key:'store'},{$inc:{couponClaimVersion:1}},{session});
+            }
+            await User.updateOne({_id:req.user._id},{$inc:{__v:1},$addToSet:{redeemedCoupons:priced.amounts.coupon}},{session});
           }
           await takeStock(priced.lines,session);
           const cod=input.method==='cod';
@@ -329,7 +413,7 @@ export function orderRoutes(app) {
           if(input.saveAddress){
             const current=await User.findById(req.user._id).session(session);
             const same=current.addresses.some(entry=>sameAddress(entry,priced.address));
-            if(!same&&current.addresses.length<10)updates.$push={addresses:{...priced.address,id:randomUUID(),label:'Checkout address'}};
+            if(!same&&current.addresses.length<10)updates.$push={addresses:{...priced.address,id:randomUUID(),label:optional(input.addressLabel,'Address label',35)||'Checkout address'}};
           }
           await User.updateOne({_id:req.user._id},updates,{session});
           await notice(saved,cod?'order_confirmed':'order_received_payment_pending',session);

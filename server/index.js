@@ -2,6 +2,7 @@ import express from 'express';
 import mongoose from 'mongoose';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import {consultationRoutes,reconcileConsultations} from './consultations.js';
 import {analyticsRoutes} from './analytics.js';
 import {reviewRoutes} from './reviews.js';
 import { accounts } from './accounts.js';
@@ -33,7 +34,7 @@ app.use('/api',(req,res,next)=>{
   next();
 });
 app.use(express.json({limit:'700kb'}));
-accounts(app);catalog(app);orderRoutes(app);reviewRoutes(app);metaRoutes(app);analyticsRoutes(app);
+accounts(app);catalog(app);orderRoutes(app);reviewRoutes(app);metaRoutes(app);analyticsRoutes(app);consultationRoutes(app);
 app.get('/api/health',(req,res)=>res.json({ok:true}));
 app.use('/api',(req,res)=>res.status(404).json({error:'Endpoint not found.'}));
 
@@ -41,7 +42,7 @@ const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;'
 const absolute=(path)=>new URL(path,origin).href;
 app.get('/sitemap.xml',async(req,res)=>{
   const [products,posts]=await Promise.all([Product.find(productPublic,'slug').lean(),Post.find(postPublic(),'slug').lean()]);
-  const paths=['/','/about','/shop','/journal','/categories','/collections','/help','/faq','/terms','/privacy','/shipping','/returns',...products.map(p=>'/shop/'+p.slug),...posts.map(p=>'/journal/'+p.slug)];
+  const paths=['/','/about','/consultation','/shop','/journal','/categories','/collections','/help','/faq','/terms','/privacy','/shipping','/returns',...products.map(p=>'/shop/'+p.slug),...posts.map(p=>'/journal/'+p.slug)];
   res.type('application/xml').send('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+
     paths.map(path=>`<url><loc>${escape(absolute(path))}</loc></url>`).join('')+'</urlset>');
 });
@@ -81,7 +82,7 @@ let busy=false;
 const timer=setInterval(async()=>{
   if(busy)return;
   busy=true;
-  try{await Promise.all([reconcile(),processOutbox(),publishProducts()]);}
+  try{await Promise.all([reconcile(),reconcileConsultations(),processOutbox(),publishProducts()]);}
   catch(error){console.error('Maintenance',error.name,error.code||'');}
   finally{busy=false;}
 },10000);

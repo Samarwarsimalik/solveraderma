@@ -24,7 +24,7 @@ export const Post = model('Post', {
 export const Media = model('Media', { mime:String, data:{type:Buffer,select:false}, bytes:Number, owner:obj, name:String, alt:String, caption:String });
 export const Settings = model('Settings', {
   key:{type:String,unique:true}, categories:[String], collections:[String], taxBps:Number,
-  categoryMedia:[any], collectionMedia:[any], banners:[any], promotion:any, journalBanner:any, social:any, policies:any, zones:[any], cod:Boolean, coupons:[any], returnDays:Number
+  categoryMedia:[any], collectionMedia:[any], skinConcerns:[any], banners:[any], promotion:any, journalBanner:any, social:any, policies:any, zones:[any], cod:Boolean, coupons:[any], couponClaimVersion:Number, returnDays:Number
 });
 const orderSchema = new Schema({
   user:{type:obj,index:true}, email:String, requestId:String, fingerprint:String, address:any, lines:[any], amounts:any,
@@ -34,6 +34,7 @@ const orderSchema = new Schema({
 },{timestamps:true});
 orderSchema.index({ user:1, requestId:1 },{unique:true});
 orderSchema.index({stripeSession:1});
+orderSchema.index({'amounts.coupon':1,user:1});
 orderSchema.index({payment:1,expiresAt:1});
 orderSchema.index({method:1,payment:1,nextPaymentCheckAt:1});
 export const Order=mongoose.model('Order',orderSchema);
@@ -42,6 +43,10 @@ export const Draft=model('Draft',{ user:obj, key:String, value:any, expires:{typ
 Draft.schema.index({user:1,key:1},{unique:true});
 export const Audit=model('Audit',{actor:obj,type:String,entity:obj,detail:any});
 export const Inquiry=model('Inquiry',{name:String,email:String,phone:String,message:String,status:{type:String,default:'new'}});
+export const ConsultationSettings=model('ConsultationSettings',{key:{type:String,unique:true},fee:{type:Number,required:true},doctors:[any]});
+export const Consultation=model('Consultation',{user:{type:obj,required:true,index:true},requestId:String,name:String,email:String,phone:String,date:String,slot:String,fee:Number,payment:{type:String,index:true},status:String,razorpayLink:String,razorpayPayment:String,paidAt:Date,expiresAt:Date,nextCheck:Date});
+Consultation.schema.index({user:1,requestId:1},{unique:true});
+Consultation.schema.index({payment:1,nextCheck:1});
 export const About=model('About',{key:{type:String,unique:true},heading:String,story:String,mission:String,vision:String,values:String,photo:any});
 export const Testimonial=model('Testimonial',{name:String,title:String,description:String,rating:Number,photo:any,published:Boolean,position:Number});
 export const Review=model('Review',{product:{type:obj,index:true},user:obj,name:String,title:String,description:String,rating:Number,photos:[String],showAvatar:Boolean,avatarPath:String,status:{type:String,index:true},reply:String});
@@ -51,7 +56,7 @@ export const MetaCatalogItem=model('MetaCatalogItem',{catalog:String,business:St
 MetaCatalogItem.schema.index({catalog:1,business:1,retailerId:1},{unique:true});
 export const MetaCatalogState=model('MetaCatalogState',{catalog:String,business:String,lease:String,leaseUntil:Date,startedAt:Date,finishedAt:Date,forceAt:Date,stats:any,lastError:String});
 MetaCatalogState.schema.index({catalog:1,business:1},{unique:true});
-export const models=[MetaCatalogItem,MetaCatalogState,About,Testimonial,Review,Inquiry,User,OAuthAttempt,Session,Code,Limit,Product,Post,Media,Settings,Order,Outbox,Draft,Audit];
+export const models=[Consultation,ConsultationSettings,MetaCatalogItem,MetaCatalogState,About,Testimonial,Review,Inquiry,User,OAuthAttempt,Session,Code,Limit,Product,Post,Media,Settings,Order,Outbox,Draft,Audit];
 
 export const defaults = {
   key:'store', categories:['Lighting','Textiles','Tableware'], collections:['The everyday edit','Quiet essentials'],

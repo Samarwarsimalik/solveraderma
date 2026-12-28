@@ -7,6 +7,8 @@ export const DEFAULT_DESCRIPTION = 'SolveraDerma — Advance Skincare Solution. 
 const pageTitles = {
   '/': '',
   '/about': 'About Us',
+  '/consultation': 'Doctor Consultation',
+  '/admin/consultations': 'Doctor Consultations',
   '/admin/about': 'Manage About Us',
   '/admin/testimonials': 'Customer Testimonials',
   '/admin/reviews': 'Product Reviews',

@@ -6,8 +6,10 @@ import express from 'express';
 import {calendarWindow,seriesForDays,settingsSections} from './admin-metrics.js';
 import { randomUUID } from 'node:crypto';
 import { Audit,Draft,Media,Order,Post,Product,Settings,User,Inquiry,Outbox,About,Testimonial,Review,defaults,getSettings,postPublic,productPublic } from './models.js';
-import { env,fail,id,image,images,integer,list,optional,rate,richHtml,readRich,richPlain,seo,slug,text,txn,safeHttps,email } from './core.js';
+import { env,fail,id,image,images,integer,list,optional,rate,richHtml,readRich,richPlain,seo,slug,text,txn,safeHttps,email,origin } from './core.js';
 import { permit,signed,current } from './accounts.js';
+import {catalogCsv} from './catalog-export.js';
+import {ConsultationSettings} from './models.js';
 import {csvRecords} from './csv.js';
 
 const content=permit('admin','editor'),admin=permit('admin');
@@ -151,6 +153,40 @@ export function postEntry(input,previous) {
     tags:list(input.tags??[],'tags',20).map(tag=>text(tag,'Tag',40)),body,excerpt:richHtml(input.excerpt),
     author:text(input.author,'Author',100),featured,related:list(input.related??[],'related items',12).map(id),seo:seo(input.seo)};
 }
+// Import uses the same validation and sanitization as the article editor.
+export function csvPostEntry(row,related=[],previous){
+  const title=row.title||'',makeSlug=value=>String(value).normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,100).replace(/-$/,'');
+  const slugValue=row.slug||makeSlug(title);
+  const body=row.description||row.body||row.content||'';
+  const excerpt=row.excerpt||row.summary||'';
+  const src=row.image_url||row.featured_image||row.image||'';
+  const status=String(row.status||'draft').toLowerCase();
+  const publishDate=row.publish_at?new Date(row.publish_at):null;
+  if(['published','active'].includes(status)&&publishDate&&(!Number.isFinite(+publishDate)||+publishDate>Date.now()))fail(400,'Published articles need a valid publication date in the past or present.');
+  const publicationBase= ['published','active'].includes(status)&&publishDate?{...previous,publishAt:publishDate}:previous;
+  const mediaUrl=value=>value?.startsWith(origin+'/media/')?value.slice(origin.length):value;
+  const tags=row.tags?csvItems(row.tags,'tags').flatMap(tag=>typeof tag==='string'?tag.split(',').map(x=>x.trim()).filter(Boolean):[tag]):[];
+  return postEntry({title,slug:slugValue,category:row.category,author:row.author,body,excerpt,tags,related,
+    status:status==='active'?'published':status,publishAt:row.publish_at,featured:src?{src:mediaUrl(src),alt:row.image_alt||title.slice(0,180)}:null,
+    seo:{title:csvCompact(row.seo_title,70),description:csvCompact(row.meta_description||row.seo_description,160),canonical:row.canonical_url||row.canonical||'',social:row.social_image_url?{src:mediaUrl(row.social_image_url),alt:row.social_image_alt||''}:null}},publicationBase);
+}
+async function csvPostRelated(row,session){
+  const values=csvItems(row.related_articles||row.related_products||row.related,'related articles');
+  if(values.length>12)fail(400,'Use at most 12 related articles.');
+  const ids=[];
+  for(const key of values){
+    if(typeof key!=='string')fail(400,'Related articles must contain existing slugs or record IDs.');
+    const found=await Post.findOne(/^[a-f0-9]{24}$/i.test(key)?{$or:[{_id:key},{slug:key}]}:{slug:key},'_id').session(session||null).lean();
+    if(!found)fail(400,'Related article not found: '+key);
+    if(!ids.includes(String(found._id)))ids.push(String(found._id));
+  }
+  return ids;
+}
+export function skinConcernEntries(value){
+  const rows=list(value??[],'skin concerns',30).map(row=>({name:text(row.name,'Skin concern',80),tag:text(row.tag,'Matching product tag',40),image:image(row.image)}));
+  if(new Set(rows.map(r=>r.name.toLowerCase())).size!==rows.length)fail(400,'Use unique skin concern names.');
+  return rows;
+}
 function deliveryDays(row){
   if(row.deliveryMinDays==null&&row.deliveryMaxDays==null)return {};
   const min=integer(row.deliveryMinDays,'Earliest delivery days',0,90),max=integer(row.deliveryMaxDays,'Latest delivery days',min,90);
@@ -178,11 +214,16 @@ function settings(input) {
   })).sort((a,b)=>b.prefix.length-a.prefix.length);
   const coupons=list(input.coupons??[],'coupons',100).map(row=>{
     const code=text(row.code,'Coupon code',40).toUpperCase();
-    if(!/^[A-Z0-9_-]+$/.test(code)||!['fixed','percent'].includes(row.type))fail(400,'Use a valid coupon code and type.');
+    if(!/^[A-Z0-9_-]+$/.test(code)||!['fixed','percent','gift'].includes(row.type))fail(400,'Use a valid coupon code and type.');
     const expiresAt=row.expiresAt?new Date(row.expiresAt):null;
     if(expiresAt&&!Number.isFinite(+expiresAt))fail(400,'Invalid coupon expiry.');
-    return {code,type:row.type,amount:integer(row.amount,'Discount',1,row.type==='percent'?100:10000000),
-      minimum:integer(row.minimum??0,'Minimum subtotal',0,100000000),expiresAt,active:row.active===true};
+    const gift=row.type==='gift';
+    const minimum=integer(row.minimum??0,'Minimum subtotal',0,100000000);
+    const minQuantity=integer(row.minQuantity??0,'Minimum paid items',0,1000);
+    if(gift&&!minimum&&!minQuantity)fail(400,'A free gift needs a minimum quantity or subtotal.');
+    return {code,type:row.type,amount:gift?0:integer(row.amount,'Discount',1,row.type==='percent'?100:10000000),
+      minimum,minQuantity,perAccountLimit:integer(row.perAccountLimit??1,'Uses per account',0,1000000),totalLimit:integer(row.totalLimit??0,'Total coupon uses',0,100000000),expiresAt,active:row.active===true,showAtCheckout:row.showAtCheckout!==false,
+      ...(gift?{giftProduct:String(id(row.giftProduct)),giftVariant:text(row.giftVariant,'Gift variant',80)}:{})};
   });
   if(new Set(coupons.map(row=>row.code)).size!==coupons.length||new Set(zones.map(row=>row.prefix)).size!==zones.length)fail(400,'Coupon codes and zone prefixes must be unique.');
   const taxonomy=(value,names)=>list(value??[],'catalog images',80).filter(row=>names.includes(row.name)).map(row=>({name:row.name,image:image(row.image),banner:image(row.banner),description:richHtml(row.description)}));
@@ -190,10 +231,10 @@ function settings(input) {
   social.whatsapp=optional(input.social?.whatsapp,'WhatsApp',18);if(social.whatsapp&&!/^\+?[1-9]\d{7,14}$/.test(social.whatsapp))fail(400,'Enter WhatsApp number with country code.');
   social.phone=optional(input.social?.phone,'Support phone',30);if(social.phone&&!/^\+?[0-9 -]{7,25}$/.test(social.phone))fail(400,'Enter valid support phone.');social.address=optional(input.social?.address,'Support address',500);social.hours=optional(input.social?.hours,'Support hours',120);
   social.email=optional(input.social?.email,'Support email',254);if(social.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(social.email))fail(400,'Enter a valid support email.');
-  const banners=list(input.banners??[],'banners',8).map(row=>({image:image(row.image,true),mobileImage:image(row.mobileImage),title:text(row.title,'Banner title',100),description:richHtml(row.description),link:optional(row.link,'Banner link',500)})).map(row=>{if(row.link&&!/^\/(?![\/\\])[^\\]*$/.test(row.link))fail(400,'Banner link must be an internal path.');return row;});
+  const banners=list(input.banners??[],'banners',8).map(row=>({image:image(row.image,true),mobileImage:image(row.mobileImage),title:text(row.title,'Banner title',100),description:richHtml(row.description),link:optional(row.link,'Banner link',500),products:[...new Set(list(row.products??[],'Banner products',3).map(x=>String(id(x))))]})).map(row=>{if(row.link&&!/^\/(?![\/\\])[^\\]*$/.test(row.link))fail(400,'Banner link must be an internal path.');return row;});
   const policies={};for(const key of ['terms','privacy','shipping','returns','help','faq'])policies[key]=richHtml(input.policies?.[key]);
   policies.faqItems=uniqueFaqs(list(input.policies?.faqItems??[],'FAQs',40).map(row=>({question:text(row.question,'Question',180),answer:richHtml(row.answer)})));
-  return {categoryMedia:taxonomy(input.categoryMedia,categories),collectionMedia:taxonomy(input.collectionMedia,collections),banners,promotion:promotionEntry(input.promotion),...(Object.hasOwn(input,'journalBanner')?{journalBanner:journalBannerEntry(input.journalBanner)}:{}),social,policies,categories:[...new Set(categories)],collections:[...new Set(collections)],zones,coupons,taxBps:integer(input.taxBps,'Tax basis points',0,10000),
+  return {skinConcerns:skinConcernEntries(input.skinConcerns),categoryMedia:taxonomy(input.categoryMedia,categories),collectionMedia:taxonomy(input.collectionMedia,collections),banners,promotion:promotionEntry(input.promotion),...(Object.hasOwn(input,'journalBanner')?{journalBanner:journalBannerEntry(input.journalBanner)}:{}),social,policies,categories:[...new Set(categories)],collections:[...new Set(collections)],zones,coupons,taxBps:integer(input.taxBps,'Tax basis points',0,10000),
     returnDays:integer(input.returnDays,'Return days',1,365),cod:input.cod===true};
 }
 export const MEDIA_PAGE_SIZE=60;
@@ -209,8 +250,9 @@ export function mediaReferenceChecks(mediaId){
   const query=(fields,extra={})=>({...extra,$or:fields.map(field=>({[field]:ref}))});
   const productFields=['images.src','videos.src','summary','body','features','specs.value','faqs.answer','seo.social.src'];
   const postFields=['featured.src','excerpt','body','seo.social.src'];
-  const settingsFields=['banners.image.src','banners.mobileImage.src','promotion.image.src','banners.description','journalBanner.image.src','categoryMedia.image.src','categoryMedia.banner.src','categoryMedia.description','collectionMedia.image.src','collectionMedia.banner.src','collectionMedia.description','policies.terms','policies.privacy','policies.shipping','policies.returns','policies.help','policies.faq','policies.faqItems.answer'];
+  const settingsFields=['skinConcerns.image.src','banners.image.src','banners.mobileImage.src','promotion.image.src','banners.description','journalBanner.image.src','categoryMedia.image.src','categoryMedia.banner.src','categoryMedia.description','collectionMedia.image.src','collectionMedia.banner.src','collectionMedia.description','policies.terms','policies.privacy','policies.shipping','policies.returns','policies.help','policies.faq','policies.faqItems.answer'];
   return [
+    {model:ConsultationSettings,label:'a doctor profile',query:query(['doctors.photo.src'])},
     {model:Product,label:'a product',query:query(productFields)},
     {model:Post,label:'a journal article',query:query(postFields)},
     {model:Settings,label:'store settings or banners',query:query(settingsFields)},
@@ -285,7 +327,14 @@ export function catalog(app){
 
   app.get('/api/products',async(req,res)=>{
     const ids=req.query.ids===undefined?null:list(String(req.query.ids).split(','),'products',100).map(id);
-    res.json(await Product.find(ids?{...productPublic,_id:{$in:ids}}:productPublic,productFields).sort({updatedAt:-1}).limit(400).lean());
+    res.json(await Product.find(ids?{...productPublic,_id:{$in:ids}}:productPublic,productFields).sort({createdAt:-1,_id:-1}).limit(400).lean());
+  });
+  app.get('/api/home/best-sellers',async(req,res)=>{
+    const ranked=await Order.aggregate([{$match:{payment:'paid',paidAt:{$gte:new Date(Date.now()-90*86400000)},demo:{$ne:true},fulfillment:{$ne:'cancelled'},returns:{$nin:['received','refunded']},refund:{$in:['none',null]}}},{$unwind:'$lines'},{$match:{'lines.gift':{$ne:true},'lines.price':{$gt:0},'lines.quantity':{$gt:0}}},{$group:{_id:{$toString:'$lines.product'},units:{$sum:'$lines.quantity'}}},{$sort:{units:-1,_id:1}},{$limit:200}]);
+    const ids=ranked.map(r=>r._id).filter(v=>/^[a-f0-9]{24}$/i.test(v));
+    const rows=await Product.find({...productPublic,_id:{$in:ids}},productFields).lean();
+    const byId=new Map(rows.map(p=>[String(p._id),p]));
+    res.json(ids.map(i=>byId.get(i)).filter(Boolean).slice(0,12));
   });
   app.get('/api/products/:slug',async(req,res)=>{
     const item=await Product.findOne({...productPublic,slug:req.params.slug}).lean();
@@ -302,7 +351,7 @@ export function catalog(app){
   });
   app.get('/api/config',async(req,res)=>{
     const cfg=await getSettings();
-    res.json({collections:cfg.collections,categories:cfg.categories,categoryMedia:(cfg.categoryMedia||[]).map(r=>({...r,description:readRich(r.description)})),collectionMedia:(cfg.collectionMedia||[]).map(r=>({...r,description:readRich(r.description)})),banners:(cfg.banners||[]).map(r=>({...r,description:readRich(r.description)})),promotion:cfg.promotion||null,journalBanner:cfg.journalBanner||null,social:cfg.social||{},policies:publicPolicies(cfg.policies),returnDays:cfg.returnDays,razorpay:Boolean(env.RAZORPAY_KEY_ID&&env.RAZORPAY_KEY_SECRET),google:Boolean(env.GOOGLE_CLIENT_ID&&env.GOOGLE_CLIENT_SECRET),online:Boolean(env.RAZORPAY_KEY_ID&&env.RAZORPAY_KEY_SECRET),phoneAuth:smsEnabled(),codRefundAvailable:refundStorageEnabled(),codPayoutAvailable:codPayoutEnabled(),cod:cfg.cod,
+    res.json({skinConcerns:cfg.skinConcerns||[],collections:cfg.collections,categories:cfg.categories,categoryMedia:(cfg.categoryMedia||[]).map(r=>({...r,description:readRich(r.description)})),collectionMedia:(cfg.collectionMedia||[]).map(r=>({...r,description:readRich(r.description)})),banners:(cfg.banners||[]).map(r=>({...r,description:readRich(r.description)})),promotion:cfg.promotion||null,journalBanner:cfg.journalBanner||null,social:cfg.social||{},policies:publicPolicies(cfg.policies),returnDays:cfg.returnDays,razorpay:Boolean(env.RAZORPAY_KEY_ID&&env.RAZORPAY_KEY_SECRET),google:Boolean(env.GOOGLE_CLIENT_ID&&env.GOOGLE_CLIENT_SECRET),online:Boolean(env.RAZORPAY_KEY_ID&&env.RAZORPAY_KEY_SECRET),phoneAuth:smsEnabled(),codRefundAvailable:refundStorageEnabled(),codPayoutAvailable:codPayoutEnabled(),cod:cfg.cod,
       map:{tile:env.MAP_TILE_URL||'https://tile.openstreetmap.org/{z}/{x}/{y}.png',attribution:env.MAP_TILE_ATTRIBUTION||'© OpenStreetMap contributors',reverse:Boolean(env.REVERSE_GEOCODE_URL)}});
   });
   app.post('/api/checkout/reverse',signed,async(req,res)=>{
@@ -385,10 +434,10 @@ export function catalog(app){
   app.delete('/api/admin/drafts/:key',signed,content,async(req,res)=>{
     await Draft.deleteOne({user:req.user._id,key:text(req.params.key,'Draft ID',90)});res.json({ok:true});
   });
-  function importRows(source){
+  function importRows(source,kind="products"){
     if(typeof source!=='string'||Buffer.byteLength(source,'utf8')>400000)fail(400,'Choose a CSV file smaller than 400 KB.');
-    let rows;try{rows=csvRecords(source);}catch(error){fail(400,error.message);}
-    if(!rows.length)fail(400,'No product records found.');
+    let rows;try{rows=csvRecords(source,kind);}catch(error){fail(400,error.message);}
+    if(!rows.length)fail(400,kind==='posts'?'No article records found.':'No product records found.');
     return rows;
   }
   // Preview is read-only; the normal product save endpoint validates again.
@@ -435,8 +484,56 @@ export function catalog(app){
     }
     res.json({imported:results.filter(r=>r.ok).length,created:results.filter(r=>r.action==='created').length,updated:results.filter(r=>r.action==='updated').length,failed:results.filter(r=>!r.ok).length,results});
   });
+  app.post('/api/admin/posts/import-csv',signed,content,async(req,res)=>{
+    await rate('post-csv-import:'+req.user._id,12);
+    const rows=importRows(req.body?.csv,'posts'),updateExisting=req.body?.updateExisting===true,results=[];
+    for(const [index,row] of rows.entries()){
+      try{
+        const saved=await txn(async session=>{
+          const related=await csvPostRelated(row,session),fields=csvPostEntry(row,related);
+          const previous=await Post.findOne({slug:fields.slug}).session(session);
+          if(previous&&!updateExisting)fail(409,'An article with this slug already exists. Enable update by slug to replace it.');
+          const item=previous?await Post.findByIdAndUpdate(previous._id,csvPostEntry(row,related,previous),{session,returnDocument:'after'}):(await Post.create([fields],{session}))[0];
+          const action=previous?'updated':'created';
+          await Audit.create([{actor:req.user._id,type:previous?'posts_update':'posts_create',entity:item._id,detail:{status:item.status,source:'csv'}}],{session});
+          return {item,action};
+        });
+        results.push({record:index+1,title:saved.item.title,status:saved.item.status,ok:true,id:String(saved.item._id),action:saved.action});
+      }catch(error){results.push({record:index+1,title:String(row.title||'').slice(0,150),ok:false,error:error.code===11000?'An article with this slug already exists.':error.status?error.message:'Article could not be saved. Try again.'});}
+    }
+    res.json({imported:results.filter(r=>r.ok).length,created:results.filter(r=>r.action==='created').length,updated:results.filter(r=>r.action==='updated').length,failed:results.filter(r=>!r.ok).length,results});
+  });
   for(const [key,Model,parse,guard] of [['products',Product,productEntry,admin],['posts',Post,postEntry,content]]){
-    app.get('/api/admin/'+key,signed,guard,async(req,res)=>res.json(await Model.find().sort({updatedAt:-1}).limit(400).lean()));
+    app.get('/api/admin/'+key,signed,guard,async(req,res)=>res.json(await Model.find().sort({updatedAt:-1}).lean()));
+    app.post('/api/admin/'+key+'/export',signed,guard,async(req,res)=>{
+      const ids=req.body?.ids;
+      const filter=ids===undefined?{}:{_id:{$in:list(ids,'Selected items',10000).map(id)}};
+      const rows=await Model.find(filter).sort({updatedAt:-1}).lean();
+      res.json({csv:catalogCsv(rows,key==='posts')});
+    });
+    app.post('/api/admin/'+key+'/bulk',signed,guard,async(req,res)=>{
+      const ids=[...new Set(list(req.body?.ids,'Selected items',10000).map(x=>String(id(x))))];
+      const action=req.body?.action,product=key==='products';
+      if(!ids.length||!['delete','draft',product?'active':'published'].includes(action))fail(400,'Choose items and a valid action.');
+      const result=await txn(async session=>{
+        const rows=await Model.find({_id:{$in:ids}}).session(session);
+        if(rows.length!==ids.length)fail(409,'Some selected items no longer exist. Refresh the list.');
+        let archived=0;
+        for(const row of rows){
+          if(action==='delete'){
+            if(product&&await Order.exists({'lines.product':String(row._id)}).session(session)){
+              await Model.updateOne({_id:row._id},{$set:{status:'archived'},$inc:{version:1}},{session});archived++;
+            }else await Model.deleteOne({_id:row._id},{session});
+          }else{
+            const fields=action==='draft'?{status:'draft',publishAt:null}:parse({...row.toObject(),related:(row.related||[]).map(String),status:action},row);
+            await Model.updateOne({_id:row._id},{$set:{status:fields.status,publishAt:fields.publishAt},...(product?{$inc:{version:1}}:{})},{session});
+          }
+          await Audit.create([{actor:req.user._id,type:key+'_bulk_'+action,entity:row._id}],{session});
+        }
+        return {count:rows.length,archived};
+      });
+      res.json(result);
+    });
     app.get('/api/admin/'+key+'/:id',signed,guard,async(req,res)=>{
       const item=await Model.findById(id(req.params.id)).lean();if(!item)fail(404,'Item not found.');res.json(item);
     });
@@ -487,6 +584,9 @@ export function catalog(app){
       const existing=await getSettings(session);
       const validated=settings({...existing,...body});
       const patch=Object.fromEntries(fields.map(key=>[key,validated[key]]));
+      if(req.params.section==='coupons')for(const c of patch.coupons.filter(c=>c.type==='gift'&&c.active)){
+        if(!await Product.exists({_id:c.giftProduct,status:'active','variants.id':c.giftVariant}).session(session))fail(400,'Choose an active gift product and valid variant for '+c.code+'.');
+      }
       // Preserve unrelated sections even when two administrators save separate tabs.
       return Settings.findOneAndUpdate({key:'store'},{$set:patch,$setOnInsert:Object.fromEntries(Object.entries(settings(defaults)).filter(([key])=>!fields.includes(key)))},{upsert:true,returnDocument:'after',session});
     });

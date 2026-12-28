@@ -3,6 +3,7 @@ import {journalDefaults} from '../shared/journal.js';
 import React,{useEffect,useRef,useState} from 'react';
 import {usePageSEO} from './seo.jsx';
 import {ProductReviews,TestimonialCard} from './reviews';
+import {ConsultationBanner} from './consultation';
 import {HomeCarousel} from './home-carousel';
 import skincareFallback from './assets/skincare-fallback.png';
 import storyPhoto from './assets/skincare-story.png';
@@ -36,7 +37,7 @@ export function Card({item,blog}){
     <div className="card-copy"><p className="label">{item.category}</p><h3>{item.title}</h3>
       {blog?<><p className="blog-date">{item.publishAt?new Date(item.publishAt).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Kolkata'}):''}</p><p>{plain(item.excerpt)}</p></>:variant&&<p className="card-price">{item.variants.length>1?'From ':''}{money(variant.price)} {variant.compare&&<del>{money(variant.compare)}</del>}</p>}
       {!blog&&<p className={'stock-label '+(soldOut?'out':'')}>{soldOut?'Out of stock':stock+' in stock'}</p>}{blog&&<span className="read-more">Read article <ArrowUpRight size={15}/></span>}
-    </div></Link>{!blog&&<WishlistHeart item={item}/>}{!blog&&variant&&<div className="card-action">{inCart?<Link to="/cart" className="button product-cta view-bag"><ShoppingBag size={17}/> View Bag <ArrowRight size={15}/></Link>:soldOut?<button className="product-cta" disabled>Coming soon</button>:item.variants.length===1?<button className="cart-add product-cta" disabled={!ready||!variant.stock} onClick={()=>{const success=add(item._id,variant,1);setNotice(success?'':'Quantity limit reached');}}><ShoppingBag size={17}/> Add to Cart</button>:<button className="product-cta cart-add" onClick={()=>setQuick(true)}>Choose options <ArrowRight size={16}/></button>}<button type="button" className="quick-view-button" onClick={()=>setQuick(true)}><Eye size={16}/> Quick view</button>{notice&&!inCart&&<small role="status">{notice}</small>}</div>}{quick&&<QuickView item={item} onClose={()=>setQuick(false)}/>}</article>;
+    </div></Link>{!blog&&<><WishlistHeart item={item}/><button type="button" className="quick-view-button product-quick-view" title="Quick view" aria-label="Quick view" onClick={()=>setQuick(true)}><Eye size={19}/></button></>}{!blog&&variant&&<div className="card-action">{inCart?<Link to="/cart" className="button product-cta view-bag"><ShoppingBag size={17}/> View Bag <ArrowRight size={15}/></Link>:soldOut?<button className="product-cta" disabled>Coming soon</button>:item.variants.length===1?<button className="cart-add product-cta" disabled={!ready||!variant.stock} onClick={()=>{const success=add(item._id,variant,1);setNotice(success?'':'Quantity limit reached');}}><ShoppingBag size={17}/> Add to Cart</button>:<button className="product-cta cart-add" onClick={()=>setQuick(true)}>Choose options <ArrowRight size={16}/></button>}{notice&&!inCart&&<small role="status">{notice}</small>}</div>}{quick&&<QuickView item={item} onClose={()=>setQuick(false)}/>}</article>;
 }
 export function Cards({items,blog}){return items.length?<div className={'cards '+(blog?'blog-grid':'')}>{items.map(item=><Card key={item._id} item={item} blog={blog}/>)}</div>:
   <Empty>{blog?'No articles found.':'No products found.'}</Empty>;}
@@ -52,10 +53,10 @@ export function TaxonomyPage({collection=false}){
   return <><p className="breadcrumb"><Link to="/">Home</Link> / {title}</p><Heading title={title}/><TaxonomyTiles collection={collection} items={products.data||[]}/></>;
 }
 const fallbackBanners=[
-  {title:'Make skincare a daily ritual.',description:'Discover skincare essentials and find the right additions to your everyday routine.',image:{src:campaignPhoto,alt:'Woman enjoying her skincare routine'},link:'/shop'},
+  {title:'Healthy skin. Confident you.',description:'Discover skincare essentials for your everyday routine.',image:{src:campaignPhoto,alt:'Woman enjoying her skincare routine'},link:'/shop'},
   {title:'Your routine starts here.',description:'Explore our product collections and find your everyday essentials.',image:{src:skincareFallback,alt:'Skincare essentials'},link:'/collections'}
 ];
-function HomeHero({banners}){
+function HomeHero({banners,products=[]}){
   const [index,setIndex]=useState(0),[paused,setPaused]=useState(false),[hover,setHover]=useState(false),[focus,setFocus]=useState(false);
   const [reduced,setReduced]=useState(()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   useEffect(()=>{const media=window.matchMedia('(prefers-reduced-motion: reduce)');const update=()=>setReduced(media.matches);media.addEventListener('change',update);return()=>media.removeEventListener('change',update);},[]);
@@ -66,18 +67,23 @@ function HomeHero({banners}){
   },[banners.length,paused,hover,focus,reduced]);
   const active=index%banners.length,banner=banners[active];
   const src=banner.image?.src||skincareFallback;
+  const selected=(banner.products||[]).map(id=>products.find(p=>p._id===id)).filter(Boolean);
+  const linked=products.find(p=>banner.link==='/shop/'+p.slug);
+  const featured=selected.length?selected:[...new Map([...(linked?[linked]:[]),...products.filter(p=>p.variants?.some(v=>v.stock>0)),...products].map(p=>[p._id,p])).values()].slice(0,3);
   const move=delta=>setIndex(i=>(i+delta+banners.length)%banners.length);
   return <section className="home-hero full-image-banner" aria-label="Homepage promotions" onMouseEnter={()=>setHover(true)} onMouseLeave={()=>setHover(false)} onFocusCapture={()=>setFocus(true)} onBlurCapture={e=>{if(!e.currentTarget.contains(e.relatedTarget))setFocus(false);}}>
     <div className="home-hero-inner" key={active}>
       <Link className="home-hero-image-link" to={banner.link||'/shop'} aria-label={banner.title||'Shop skincare'}><picture>{banner.mobileImage?.src&&<source media="(max-width: 700px)" srcSet={banner.mobileImage.src}/>}<img className="home-hero-image banner-background" src={src} alt={banner.image?.alt||banner.title||''} fetchPriority="high"/></picture></Link>
     </div>
     {banners.length>1&&<div className="home-hero-arrows"><button type="button" onClick={()=>move(-1)} aria-label="Previous banner"><ChevronLeft size={24}/></button><button type="button" onClick={()=>move(1)} aria-label="Next banner"><ChevronRight size={24}/></button></div>}
-    <div className="home-hero-caption"><div className="home-hero-copy"><h1>{banner.title}</h1><Rich html={banner.description}/></div><Link className="button home-primary" to={banner.link||'/shop'}>Explore now <ArrowRight size={18}/></Link></div>
+    <div className={'home-hero-caption'+(featured.length?' hero-has-products':'')}><div className="home-hero-message"><div className="home-hero-copy"><h1>{banner.title}</h1><Rich html={banner.description}/></div><div className="hero-editorial-actions"><Link className="button home-primary" to={banner.link||'/shop'}>Shop skincare <ArrowRight size={17}/></Link><Link className="button outline hero-consult-link" to="/consultation">Consult a doctor</Link></div></div>
+      {featured.length>0&&<aside className="hero-product-rail" aria-label="Featured products">{featured.map(p=>{const available=p.variants?.filter(v=>v.stock>0)||[],variants=available.length?available:p.variants||[],price=variants.length?Math.min(...variants.map(v=>v.price)):null;return <Link className="hero-product-card" key={p._id} to={'/shop/'+p.slug}><div className="hero-product-image">{p.images?.[0]?.src?<Image image={p.images[0]}/>:<ImageIcon size={24}/>}</div><div className="hero-product-info"><strong>{p.title}</strong>{price!==null&&<span>{money(price)}</span>}</div><ArrowUpRight size={18} className="hero-product-arrow"/></Link>;})}</aside>}
+    </div>
     {banners.length>1&&<div className="home-hero-controls"><div className="home-hero-dots" aria-label="Choose banner">{banners.map((_,i)=><button type="button" key={i} aria-label={'Show banner '+(i+1)} aria-current={i===active?'true':undefined} onClick={()=>setIndex(i)}/>)}</div>{!reduced&&<button type="button" className="home-pause" onClick={()=>setPaused(p=>!p)} aria-label={paused?'Play banner slideshow':'Pause banner slideshow'}>{paused?<Play size={15}/>:<Pause size={15}/>}</button>}</div>}
   </section>;
 }
-function HomeHeading({title,link,text}){
-  return <div className="home-section-heading"><h2>{title}</h2>{link&&<Link to={link}>{text} <ArrowUpRight size={17}/></Link>}</div>;
+function HomeHeading({title,eyebrow,link,text}){
+  return <div className="home-section-heading"><div className="home-heading-copy">{eyebrow&&<p className="home-section-kicker">{eyebrow}</p>}<h2>{title}</h2></div>{link&&<Link to={link}>{text} <ArrowRight size={17}/></Link>}</div>;
 }
 export function HomeConnection({contactPage=false}){
   const {config,user}=useStore(),social=config.social||{};
@@ -89,23 +95,69 @@ export function HomeConnection({contactPage=false}){
     </div>
   </section>;
 }
+function CircularCategories({items,config}){
+  const names=[...new Set([...(config.categories||[]),...items.map(p=>p.category)].filter(Boolean))];
+  return <section className="home-section home-categories"><HomeHeading eyebrow="Shop by category" title="Explore our skincare range" link="/categories" text="View all"/>
+    {names.length?<HomeCarousel columns={6} label="categories">{names.map((name,i)=>{
+      const detail=config.categoryMedia?.find(row=>row.name===name),product=items.find(row=>row.category===name&&row.images?.[0]);
+      return <Link key={name} to={'/shop?category='+encodeURIComponent(name)} className="home-circle-category"><span className="home-circle-photo"><Image image={detail?.image||detail?.banner||product?.images?.[0]} fallback={i%2?storyPhoto:skincareFallback}/></span><h3>{name}</h3></Link>;
+    })}</HomeCarousel>:<Empty>No categories available yet.</Empty>}
+  </section>;
+}
+function SkinConcerns({items,config}){
+  const configured=config.skinConcerns||[];
+  const tags=[...new Set(items.flatMap(p=>p.tags||[]))].filter(t=>/^concern:\s*\S/i.test(t));
+  const autoTags=tags.map(tag=>({name:tag.replace(/^concern:\s*/i,''),tag}));
+  const collections=[...new Set(items.map(p=>p.collection).filter(Boolean))].map(name=>({name,collection:name,image:config.collectionMedia?.find(r=>r.name===name)?.image}));
+  // Existing collections provide an initial fallback; dedicated settings override this.
+  const concerns=configured.length?configured:autoTags.length?autoTags:collections;
+  return <section id="skin-concerns" className="home-section home-concerns"><HomeHeading eyebrow="Shop by skin concern" title="Targeted care for your skin & hair goals" link="/shop" text="View all concerns"/>
+    {concerns.length?<HomeCarousel columns={5} label="skin concerns">{concerns.map((c,i)=>{
+      const item=items.find(p=>c.tag?(p.tags||[]).includes(c.tag)&&p.images?.[0]:p.collection===c.collection&&p.images?.[0]);
+      return <Link key={c.name+":"+i} className="concern-tile" to={'/shop?'+(c.tag?'tag':'collection')+'='+encodeURIComponent(c.tag||c.collection)}><Image image={c.image||item?.images?.[0]} fallback={i%2?storyPhoto:skincareFallback}/><div className="concern-tile-copy"><h3>{c.name}</h3><ArrowRight size={16}/></div></Link>;
+    })}</HomeCarousel>:<Empty>Explore our shop to find products for your routine. <Link to="/shop">Browse skincare</Link></Empty>}
+  </section>;
+}
+function NewArrivals({items}){
+  const [active,setActive]=useState('');
+  const tabs=[...new Set(items.map(p=>p.category).filter(Boolean))];
+  const selected=tabs.includes(active)?active:'';
+  const filtered=items.filter(p=>!selected||p.category===selected).slice(0,12);
+  return <section className="home-section home-products home-arrivals"><HomeHeading eyebrow="New arrivals" title="Just in: New to SolveraDerma" link="/shop" text="View new arrivals"/>
+    <div className="home-arrival-tabs" aria-label="Filter new arrivals by category">{['',...tabs].map(name=><button type="button" key={name} className={selected===name?'is-active':''} aria-pressed={selected===name} onClick={()=>setActive(name)}>{name||'All products'}</button>)}</div>
+    {filtered.length?<HomeCarousel key={selected} label="new arrivals">{filtered.map(p=><Card key={p._id} item={p}/>)}</HomeCarousel>:<Empty>No products available yet.</Empty>}
+  </section>;
+}
 export function Home(){
-  const products=useLoad('/products'),posts=useLoad('/posts'),about=useLoad('/about'),{config}=useStore();
+  const products=useLoad('/products'),best=useLoad('/home/best-sellers'),posts=useLoad('/posts'),about=useLoad('/about'),{config}=useStore();
   const banners=config.banners?.length?config.banners:fallbackBanners;
-  const categoryHeading=<HomeHeading title="Shop by category" link="/categories" text="View all"/>;
-  const collectionHeading=<HomeHeading title="Explore our collections" link="/collections" text="View all"/>;
-  const productHeading=<HomeHeading title="New arrivals" link="/shop" text="Shop all"/>;
-  const blogHeading=<HomeHeading title="The skincare journal" link="/journal" text="All articles"/>;
-  return <div className="home-refresh">
-    <HomeHero banners={banners}/>
-    <div className="home-services"><Link to="/shipping"><Truck size={25} strokeWidth={1.5}/><div><strong>Shipping &amp; delivery</strong><span>Delivery information</span></div></Link><Link to="/help"><Headphones size={25} strokeWidth={1.5}/><div><strong>Customer support</strong><span>We're here to help</span></div></Link><Link to="/returns"><ShieldCheck size={25} strokeWidth={1.5}/><div><strong>Returns &amp; refunds</strong><span>View our policy</span></div></Link></div>
+  const ids=[...new Set(banners.flatMap(b=>b.products||[]))].join(',');
+  const chosen=useLoad(ids?'/products?ids='+encodeURIComponent(ids):null);
+  const items=[...(products.data||[])].sort((a,b)=>+new Date(b.createdAt||0)-+new Date(a.createdAt||0));
+  const heroItems=[...new Map([...items,...(chosen.data||[])].map(p=>[p._id,p])).values()];
+  const featured=items.filter(p=>p.tags?.some(t=>/^best[-_ ]?sellers?$/i.test(t)));
+  const ranked=best.data?.length?best.data:featured.length?featured:items;
+  const rankedReady=best.data!==undefined||best.error;
+  return <div className="home-refresh home-structured">
+    <HomeHero banners={banners} products={heroItems}/>
+    <div className="home-service-band"><div className="home-services" aria-label="Store services">
+      <Link to="/consultation"><ShieldCheck size={26}/><strong>Doctor consultation</strong></Link>
+      <Link to="/shop"><ShoppingBag size={26}/><strong>Skincare essentials</strong></Link>
+      <Link to="/checkout"><ShieldCheck size={26}/><strong>Secure checkout</strong></Link>
+      <Link to="/help"><Truck size={27}/><strong>Delivery &amp; support</strong></Link>
+    </div></div>
     <div className="home-content">
-      <section className="home-section home-categories"><TaxonomyTiles items={products.data||[]} slider heading={categoryHeading}/></section>
-      <section className="home-section home-products"><Load record={products}>{data=>data.length?<HomeCarousel label="products" heading={productHeading}>{data.slice(0,8).map(item=><Card key={item._id} item={item}/>)}</HomeCarousel>:<>{productHeading}<Empty>No products available yet.</Empty></>}</Load></section>
-      <section className="home-section home-collections"><TaxonomyTiles collection items={products.data||[]} slider heading={collectionHeading}/></section>
-      <section className="home-story"><div className="home-story-visual"><img src={about.data?.page?.photo?.src||storyPhoto} alt={about.data?.page?.photo?.alt||'Daily skincare routine'} loading="lazy"/></div><div className="home-story-copy"><p className="home-eyebrow">About SolveraDerma</p><h2>Make time for your skin.</h2><p>Discover our story and find skincare essentials for your daily routine.</p><Link className="button home-primary" to="/about">Discover our story <ArrowUpRight size={17}/></Link></div></section>
-      {about.data?.testimonials?.length>0&&<section className="home-section home-testimonials"><HomeCarousel columns={3} label="testimonials" heading={<HomeHeading title="What our customers say" link="/about" text="About us"/>}>{about.data.testimonials.map(row=><TestimonialCard key={row._id} row={row}/>)}</HomeCarousel></section>}
-      <section className="home-section home-journal"><Load record={posts}>{data=>data.length===1?<>{blogHeading}<div className="home-journal-feature"><Card item={data[0]} blog/></div></>:data.length?<HomeCarousel label="articles" heading={blogHeading}>{data.map(item=><Card key={item._id} item={item} blog/>)}</HomeCarousel>:<>{blogHeading}<Empty>No articles available yet.</Empty></>}</Load></section>
+      <CircularCategories items={items} config={config}/>
+      <section className="home-section home-products home-bestsellers">
+        {!rankedReady?<><HomeHeading eyebrow="Best sellers" title="Customer favourites"/><p role="status">Loading best sellers…</p></>:ranked.length?<HomeCarousel label="best sellers" heading={<HomeHeading eyebrow="Best sellers" title={!best.data?.length?'Featured skincare picks':'Customer favourites'} link="/shop" text="View all"/>}>{ranked.slice(0,12).map(item=><Card key={item._id} item={item}/>)}</HomeCarousel>:<><HomeHeading eyebrow="Best sellers" title="Customer favourites"/><Empty>No products available yet.</Empty></>}
+      </section>
+      <SkinConcerns items={items} config={config}/>
+      <ConsultationBanner editorial/>
+      <NewArrivals items={items}/>
+      <section className="home-section home-testimonials"><HomeHeading title="What our customers say" link="/about" text="About us"/>
+        {about.data?.testimonials?.length?<HomeCarousel columns={3} label="testimonials">{about.data.testimonials.map(row=><TestimonialCard key={row._id} row={row}/>)}</HomeCarousel>:<Empty>{about.data===undefined&&!about.error?'Loading customer reviews…':'Customer testimonials will appear here when published.'}</Empty>}
+      </section>
+      <section className="home-section home-journal"><HomeHeading eyebrow="Skincare journal" title="Expert tips for healthier skin & hair" link="/journal" text="View all articles"/><Load record={posts}>{data=>data.length?<HomeCarousel columns={3} label="articles">{data.slice(0,12).map(item=><Card key={item._id} item={item} blog/>)}</HomeCarousel>:<Empty>No articles available yet.</Empty>}</Load></section>
       <HomeConnection/>
     </div>
   </div>;
@@ -115,7 +167,7 @@ function Catalog({items,blog}){
   const query=params.get('q')||'',category=params.get('category')||'',collection=params.get('collection')||'',tag=params.get('tag')||'',sort=params.get('sort')||'';
   const set=(name,value)=>{const next=new URLSearchParams(params);if(value)next.set(name,value);else next.delete(name);setParams(next,{replace:true});};
   const values=key=>[...new Set(items.flatMap(i=>i[key]||[]))].sort();
-  const found=items.filter(i=>(!category||i.category===category)&&(!collection||i.collection===collection)&&(!tag||i.tags.includes(tag))&&
+  const found=items.filter(i=>(!category||i.category===category)&&(!collection||i.collection===collection)&&(!tag||(i.tags||[]).includes(tag))&&
     [i.title,i.category,i.collection,i.summary,i.excerpt,...(i.tags||[])].some(value=>value?.toLowerCase().includes(query.trim().toLowerCase())));
   if(!blog&&sort){
     const min=i=>Math.min(...i.variants.map(v=>v.price));

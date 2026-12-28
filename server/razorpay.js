@@ -45,6 +45,7 @@ async function api(path,method='GET',body,extraHeaders={}){
   }
   return result;
 }
+export {api as razorpayApi};
 async function findLink(order){
   if(order.razorpayLink)return api('/payment_links/'+encodeURIComponent(order.razorpayLink));
   const result=await api('/payment_links?reference_id='+encodeURIComponent(reference(order)));

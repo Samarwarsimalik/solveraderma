@@ -987,3 +987,27 @@ body:has(.home-refresh) .site-header .quick-links .header-bag:hover,
 .media-delete-dialog .actions{justify-content:flex-end}
 .media-library-pages{display:flex;justify-content:center;align-items:center;gap:12px;margin:22px 0}
 @media(max-width:480px){.library-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.library-grid .library-image-card{padding:9px}.media-library-pages{gap:7px}.media-library-pages button{font-size:.78rem;padding:7px}}
+
+/* Catalog administration and checkout offers */
+.catalog-admin-tabs,.catalog-admin-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0}
+.catalog-admin-tabs button{display:flex;align-items:center;gap:9px}
+.catalog-admin-tabs strong{font-variant-numeric:tabular-nums}
+.doctor-admin-photo{width:96px;height:96px;object-fit:cover;border-radius:12px}
+.checkout-coupon-list{display:grid;gap:10px;margin:18px 0}
+.checkout-coupon-list h3{margin:0}
+.checkout-coupon-card{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid #c9c3bc;border-radius:10px;padding:12px}
+.checkout-coupon-card p{margin:4px 0}
+.checkout-coupon-card small{display:block;opacity:.8}
+.checkout-coupon-card button{flex-shrink:0}
+
+/* Checkout: address selection and coupon actions use the existing store palette. */
+.checkout-address-picker{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:end;margin-bottom:16px}
+.checkout-address-picker button{min-height:44px;white-space:nowrap}
+.checkout-saved-address{border:1px solid #c9c3bc;border-radius:10px;padding:16px;margin-bottom:12px;overflow-wrap:anywhere}
+.checkout-saved-address p{margin:6px 0}
+.checkout-coupon-entry{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}
+.checkout-coupon-entry button{min-height:44px}
+.checkout-applied{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.checkout-coupon-card>div{min-width:0;overflow-wrap:anywhere}
+@media(max-width:850px){.checkout-address{grid-row:1}.checkout-payment{grid-row:2}}
+@media(max-width:480px){.checkout-address-picker{grid-template-columns:1fr}.checkout-coupon-entry{grid-template-columns:1fr}.checkout-coupon-card{align-items:flex-start;flex-wrap:wrap}}

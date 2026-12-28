@@ -12,6 +12,7 @@ export function seriesForDays(days,paid,orders){
 export const settingsSections={
   categories:['categories','categoryMedia'],
   collections:['collections','collectionMedia'],
+  'skin-concerns':['skinConcerns'],
   coupons:['coupons'],
   tax:['taxBps'],
   delivery:['zones','cod','returnDays'],

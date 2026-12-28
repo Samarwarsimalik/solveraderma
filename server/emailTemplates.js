@@ -53,6 +53,8 @@ export function renderEmail(subject,text,template='general',data={}){
     heading='Welcome to SolveraDerma';body=para('Your account is ready. Discover skincare products and build your everyday routine.')+button('My account','/account');
   }else if(template==='product'&&data.slug){
     heading='New at SolveraDerma';body=photo(data.image,data.title)+para(data.title)+(Number.isFinite(data.price)?para('From '+money(data.price)):'')+button('Shop now','/shop/'+encodeURIComponent(data.slug))+para('You are receiving this because you opted into product announcements.')+link('Manage email preferences',internal('/account/notifications'));
+  }else if(template==='consultation'){
+    heading=subject;body=para(text)+button('View consultation','/consultation'+(data.id?'?booking='+encodeURIComponent(data.id):''));
   }else if(template==='support_reply'){
     heading='Reply from SolveraDerma support';body=para('Hello '+data.name+',')+para(data.message)+para('Your inquiry reference: #'+data.ref)+para('Thank you for contacting us.');
   }else if(template==='support_inquiry'){

@@ -12,11 +12,14 @@ import {Empty,Message,Heading,Rich,Field} from './ui';
 import {request} from './api';
 import {useAnalytics} from './analytics';
 import {routeSEO,usePageSEO} from './seo.jsx';
+import {ConsultationPage} from './consultation';
 import {AboutPage} from './reviews';
 import {BrandLogo} from './brand';
 import './styles.css';
 import './banners.css';
 import './premium.css';
+import './consultation.css';
+import './home-layout.css';
 import contactPhoto from './assets/skincare-campaign.png';
 
 function WhatsAppIcon({size=24}){
@@ -75,7 +78,7 @@ function OfferPopup({offer}){
 function permittedAdmin(role,path){
   if(role==='admin')return true;
   const section=path.split('/')[2]||'';
-  return role==='staff'?['','orders','inquiries','activity'].includes(section):role==='editor'?['','posts','media'].includes(section):false;
+  return role==='staff'?['','orders','inquiries','consultations','activity'].includes(section):role==='editor'?['','posts','media'].includes(section):false;
 }
 function Layout(){
   const {user,ready,cart,error,config,openCart,closeCart}=useStore(),location=useLocation(),navigate=useNavigate();
@@ -84,7 +87,7 @@ function Layout(){
   useAnalytics(location,seo.detail?location.pathname.split('/').at(-1).replaceAll('-',' '):routeSEO(location.pathname).title||'SolveraDerma');
   const [query,setQuery]=useState(''),[mobile,setMobile]=useState(false);
   const social={...(config.social||{}),whatsapp:config.social?.whatsapp||''},admin=location.pathname.startsWith('/admin');
-  useEffect(()=>{window.scrollTo(0,0);setMobile(false);closeCart();},[location.pathname,location.search]);
+  useEffect(()=>{setMobile(false);closeCart();if(location.hash==='#skin-concerns'){const frame=requestAnimationFrame(()=>document.getElementById('skin-concerns')?.scrollIntoView());return ()=>cancelAnimationFrame(frame);}window.scrollTo(0,0);},[location.pathname,location.search,location.hash]);
   const search=e=>{e.preventDefault();navigate('/shop?q='+encodeURIComponent(query));};
   const protectedAccount=/^\/account(?:\/|$)/.test(location.pathname);
   if(ready&&((admin&&!permittedAdmin(user?.role,location.pathname))||(protectedAccount&&!user)))return <Navigate to="/" replace/>;
@@ -102,13 +105,14 @@ function Layout(){
     </div><nav className={'wrap category-nav '+(mobile?'open':'')} aria-label="Main navigation"><NavLink to="/">Home</NavLink><NavLink to="/shop">Shop all</NavLink>
       <div className="nav-dropdown"><Link to="/categories">Categories <ChevronDown size={15}/></Link><div className="nav-menu">{(config.categories||[]).map(name=><Link key={name} to={'/shop?category='+encodeURIComponent(name)}>{name}</Link>)}</div></div>
       <div className="nav-dropdown"><Link to="/collections">Collections <ChevronDown size={15}/></Link><div className="nav-menu">{(config.collections||[]).map(name=><Link key={name} to={'/shop?collection='+encodeURIComponent(name)}>{name}</Link>)}</div></div>
-      <NavLink to="/journal">Journal</NavLink><NavLink to="/help">Contact</NavLink>
+      <div className="nav-dropdown"><a href="/#skin-concerns">Skin concerns <ChevronDown size={15}/></a><div className="nav-menu">{(config.skinConcerns||[]).length?(config.skinConcerns||[]).map(c=><Link key={c.name} to={'/shop?tag='+encodeURIComponent(c.tag)}>{c.name}</Link>):<a href="/#skin-concerns">Browse skin concerns</a>}</div></div>
+      <NavLink to="/consultation">Doctor Consultation</NavLink><NavLink to="/journal">Journal</NavLink><NavLink to="/help">Contact</NavLink>
     </nav></header>}
     {admin&&<header className="admin-topbar"><div className="wrap admin-topbar-inner"><Link className="brand brand-wordmark" to="/admin" aria-label="Solvera Derma admin"><BrandLogo decorative/></Link><span className="admin-topbar-label">Admin workspace</span><div className="actions"><Link className="button outline" to="/">View store</Link><Link className="admin-profile-link" to="/account"><UserRound size={20}/><span>Account</span></Link></div></div></header>}
     <main className={'wrap '+(admin?'workspace-wrap':'')}>
       <Message error={error}/>
       <Suspense fallback={<p role="status">Loading workspace…</p>}><Routes>
-        <Route path="/" element={<Home/>}/><Route path="/about" element={<AboutPage/>}/><Route path="/shop" element={<Shop/>}/><Route path="/shop/:slug" element={<Detail/>}/>
+        <Route path="/" element={<Home/>}/><Route path="/about" element={<AboutPage/>}/><Route path="/consultation" element={<ConsultationPage/>}/><Route path="/shop" element={<Shop/>}/><Route path="/shop/:slug" element={<Detail/>}/>
         <Route path="/categories" element={<TaxonomyPage/>}/><Route path="/collections" element={<TaxonomyPage collection/>}/>
         <Route path="/journal" element={<Shop blog/>}/><Route path="/journal/:slug" element={<Detail blog/>}/>
         <Route path="/wishlist" element={<Wishlist/>}/><Route path="/cart" element={<Cart/>}/><Route path="/checkout" element={<Checkout/>}/><Route path="/login" element={<Auth key="login"/>}/><Route path="/register" element={<Auth key="register" register/>}/><Route path="/signout" element={<SignOut/>}/>
@@ -124,7 +128,7 @@ function Layout(){
     {!admin&&<nav className="mobile-dock" aria-label="Mobile shopping"><NavLink to="/" end><span>⌂</span>Home</NavLink><NavLink to="/shop"><Search size={20}/>Shop</NavLink><NavLink to="/wishlist"><Heart size={20}/>Saved</NavLink><button onClick={openCart}><ShoppingBag size={20}/>Bag ({cart.reduce((sum,row)=>sum+row.quantity,0)})</button><NavLink to={user?'/account':'/login'}><UserRound size={20}/>{user?'Account':'Sign in'}</NavLink></nav>}
     {!admin&&<footer className="site-footer"><div className="wrap footer-grid"><div><Link className="brand brand-wordmark" to="/" aria-label="Solvera Derma home"><BrandLogo decorative/></Link><p>Discover skincare products and build your everyday routine.</p><div className="social-links">{[['instagram',InstagramIcon],['youtube',YoutubeIcon],['facebook',Users]].map(([key,Icon])=>social[key]&&<a key={key} href={social[key]} target="_blank" rel="noreferrer" aria-label={key}><Icon size={23}/></a>)}{social.email&&<a href={'mailto:'+social.email} aria-label="Email"><Mail size={21}/></a>}{social.whatsapp&&<a href={'https://wa.me/'+social.whatsapp.replace(/\D/g,'')} target="_blank" rel="noreferrer" aria-label="WhatsApp"><WhatsAppIcon size={23}/></a>}</div></div>
       <div><h3>Explore</h3><Link to="/shop">Shop all</Link><Link to="/categories">Categories</Link><Link to="/collections">Collections</Link><Link to="/journal">Journal</Link><Link to="/about">About Us</Link></div>
-      <div><h3>Customer care</h3><Link to="/help">Contact</Link><Link to="/faq">FAQs</Link><Link to="/account/orders">Track an order</Link><Link to="/shipping">Shipping</Link><Link to="/returns">Returns</Link></div>
+      <div><h3>Customer care</h3><Link to="/consultation">Doctor Consultation</Link><Link to="/help">Contact</Link><Link to="/faq">FAQs</Link><Link to="/account/orders">Track an order</Link><Link to="/shipping">Shipping</Link><Link to="/returns">Returns</Link></div>
       <div><h3>Information</h3><Link to="/terms">Terms & conditions</Link><Link to="/privacy">Privacy policy</Link><Link to="/account/notifications">Email preferences</Link></div>
     </div><div className="wrap footer-bottom"><span>© {new Date().getFullYear()} SolveraDerma</span><a className="developer-credit" href={whatsappUrl} target="_blank" rel="noreferrer">Developed by {developerName}</a></div></footer>}
     {social.whatsapp&&!admin&&<a className="whatsapp-float" href={'https://wa.me/'+social.whatsapp.replace(/\D/g,'')+'?text='+encodeURIComponent('Hello SolveraDerma, I need assistance.')} target="_blank" rel="noreferrer" aria-label="Chat on WhatsApp"><WhatsAppIcon size={26}/></a>}

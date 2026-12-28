@@ -1,0 +1,23 @@
+.consultation-banner{margin:32px 0;display:flex;gap:22px;align-items:center;padding:clamp(18px,3vw,32px);border-radius:18px;border:1px solid #e9d7ca;background:#f7ede4;color:#51352e;min-width:0}
+.consultation-banner>div{flex:1;min-width:0}.consultation-banner h2{font-size:clamp(1.4rem,2.7vw,2rem);margin:0 0 7px;color:#51352e}.consultation-banner p{margin:0;line-height:1.5;overflow-wrap:anywhere}.consultation-banner .button{flex:none;white-space:normal;text-align:center}
+.consultation-icon{display:grid;place-items:center;background:#e9d8c9;border-radius:16px;width:62px;height:62px;flex:none;color:#51352e}
+.consultation-page{max-width:1120px;margin:0 auto}.consultation-layout{display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr);gap:26px;align-items:start}.consultation-intro{padding:clamp(24px,4vw,50px);background:linear-gradient(135deg,#f6eadf,#e6d4c6);border-radius:22px}.consultation-intro h1{font-family:Georgia,serif;font-size:clamp(2.2rem,5vw,3.8rem);line-height:1.05;color:#51352e;margin:24px 0 16px}.consultation-intro p{line-height:1.7}.consultation-intro ul{list-style:none;padding:0;display:grid;gap:16px}.consultation-intro li{display:flex;align-items:center;gap:12px}.consultation-intro li svg{flex:none;color:#8b503d}.consultation-fee{display:flex;flex-direction:column;gap:5px;background:#fff9f3;padding:20px;border-radius:12px;margin:24px 0}.consultation-fee strong{font-size:2.4rem;color:#51352e}.consultation-fee span,.consultation-fee small{color:#786052}
+.consultation-form{min-width:0;padding:clamp(20px,3.5vw,36px)}.consultation-form h2{margin:0 0 22px}.consultation-form fieldset{display:grid;gap:14px;border:0;padding:0;margin:0;min-width:0}.consultation-form input,.consultation-form select{min-width:0;max-width:100%}.consultation-consent{display:flex;align-items:flex-start;gap:10px;font-size:.88rem;line-height:1.5}.consultation-consent input{width:auto;flex:none;margin-top:4px}.consultation-consent a{text-decoration:underline}.consultation-pay{width:100%}
+.consultation-history{margin-top:35px}.consultation-record{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;overflow-wrap:anywhere}.consultation-record>div{min-width:0}.consultation-record p{margin:8px 0}.consultation-record small{color:#765f53}.consultation-fee-editor{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap}.consultation-fee-editor .field{margin:0;flex:1;min-width:min(100%,170px)}.consultation-record .actions{flex-wrap:wrap}.consultation-record .field{margin:0}
+.about-hero.about-hero-premium.about-split-banner{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);align-items:center;padding:clamp(20px,4vw,48px);gap:clamp(20px,4vw,48px);overflow:hidden}
+.about-split-banner .about-intro{padding:0;min-width:0}.about-split-banner .about-visual{min-width:0;min-height:0;align-self:stretch;display:flex;background:transparent}.about-split-banner .about-visual img{display:block;min-height:0;max-height:520px;width:100%;height:100%;object-fit:contain;border-radius:16px;align-self:center}
+@media(max-width:760px){.consultation-layout{grid-template-columns:minmax(0,1fr)}.consultation-banner{flex-wrap:wrap;gap:14px}.consultation-banner .button{width:100%}.consultation-banner .consultation-icon{width:48px;height:48px}.about-hero.about-hero-premium.about-split-banner{grid-template-columns:minmax(0,1fr);padding:22px;gap:20px}.about-split-banner .about-visual img{height:auto;max-height:340px}.consultation-record .actions{width:100%}}
+/* The mobile page stays viewport-width while each carousel scrolls independently. */
+@media(max-width:760px){
+  html:has(.home-refresh),body:has(.home-refresh){overflow-x:clip;max-width:100%}
+  body:has(.home-refresh) #root,body:has(.home-refresh) main.wrap:has(>.home-refresh),.home-refresh{width:100%;max-width:100%;min-width:0;margin-inline:0}
+  .home-refresh .home-content,.home-refresh .home-services{max-width:calc(100% - 28px);min-width:0}
+  .home-refresh .home-section,.home-refresh .home-carousel,.home-refresh .home-carousel-track{min-width:0;max-width:100%}
+  .home-refresh .home-carousel-heading{flex-wrap:wrap;gap:8px;min-width:0}
+  .home-refresh .home-section-heading{flex:1 1 100%;gap:10px;min-width:0}
+  .home-refresh .home-section-heading h2{min-width:0;overflow-wrap:anywhere}
+  .home-refresh .home-carousel-nav{margin-left:auto}
+  .home-refresh .home-story,.home-refresh .home-journal-feature,.home-refresh .home-connect{min-width:0;max-width:100%;overflow:hidden}
+  .home-refresh .home-connect-main,.home-refresh .home-connect-actions,.home-refresh .home-newsletter,.home-refresh .home-social-list{min-width:0;max-width:100%;flex-wrap:wrap}
+  .home-refresh .home-newsletter input{min-width:0;max-width:100%}
+}

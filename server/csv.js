@@ -14,12 +14,13 @@ export function parseCsv(source){
   if(cell||row.length||closed){push();rows.push(row);}
   return rows;
 }
-export function csvRecords(source){
+export function csvRecords(source,kind="products"){
   const [header,...rows]=parseCsv(source.replace(/^\uFEFF/,''));
   if(!header)throw Error('CSV is empty.');
   const names=header.map(x=>x.trim().toLowerCase());
-  if(new Set(names).size!==names.length||!['title','category','price','sku','stock'].every(k=>names.includes(k)))throw Error('CSV requires unique headers: title, category, price, sku, stock.');
-  if(rows.length>200)throw Error('Import up to 200 products at a time.');
+  const required=kind==='posts'?['title','category','author']:['title','category','price','sku','stock'];
+  if(new Set(names).size!==names.length||!required.every(k=>names.includes(k)))throw Error('CSV requires unique headers: '+required.join(', ')+'.');
+  if(rows.length>200)throw Error('Import up to 200 '+(kind==='posts'?'articles':'products')+' at a time.');
   return rows.filter(r=>r.some(x=>x.trim())).map(r=>{
     if(r.length!==names.length)throw Error('CSV row has a different number of fields from its header.');
     return Object.fromEntries(names.map((k,i)=>[k,r[i].trim()]));
