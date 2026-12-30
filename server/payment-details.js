@@ -20,10 +20,12 @@ export function razorpayPrefill(choice){
 
 // Leave the hosted checkout unfiltered. General dashboard offers are shown by
 // Razorpay; optional IDs restrict the offer list without forcing any offer.
-export function razorpayCheckoutOptions(ids=''){
+export function razorpayCheckoutOptions(ids='',upiFirst=false){
   const offers=[...new Set(String(ids).split(/[\s,]+/).filter(Boolean))];
   if(offers.some(id=>!/^offer_[A-Za-z0-9]+$/.test(id)))throw Error('Invalid RAZORPAY_OFFER_IDS');
-  return offers.length?{order:{offers}}:undefined;
+  const options=offers.length?{order:{offers}}:{};
+  if(upiFirst)options.checkout={config:{display:{blocks:{upi_fast:{name:'Pay with UPI',instruments:[{method:'upi'}]}},sequence:['block.upi_fast'],preferences:{show_default_blocks:true}}}};
+  return Object.keys(options).length?options:undefined;
 }
 export function razorpayOriginalTotal(order){
   return order.amounts.total+(order.amounts.razorpayOfferDiscount||0);
@@ -39,4 +41,10 @@ export function verifiedRazorpayAmounts(order,link,payment){
     (amount<original&&(!link.order_id||payment.order_id!==link.order_id)))return null;
   const rebate=original-amount;
   return {...order.amounts,total:amount,discount:(order.amounts.discount||0)-(order.amounts.razorpayOfferDiscount||0)+rebate,razorpayOfferDiscount:rebate};
+}
+
+// Direct UPI Payment Links are Android/live-only. Other mobile users get UPI-first Standard Checkout.
+export function razorpayPaymentMode({requested,userAgent='',keyId='',total=0,offerIds='',enabled=true}={}){
+  if(requested!==true||!enabled||!/(Android.*Mobile|iPhone|iPod)/i.test(userAgent))return 'standard';
+  return /Android.*Mobile/i.test(userAgent)&&keyId.startsWith('rzp_live_')&&total>=100&&!String(offerIds).trim()?'direct_upi':'upi_first';
 }

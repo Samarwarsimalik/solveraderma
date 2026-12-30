@@ -28,7 +28,7 @@ export const Settings = model('Settings', {
 });
 const orderSchema = new Schema({
   user:{type:obj,index:true}, email:String, requestId:String, fingerprint:String, address:any, lines:[any], amounts:any,
-  deliveryEstimate:any, razorpayLink:String, razorpayPayment:String, method:String, paymentChoice:String,paymentDetails:any, payment:String, fulfillment:String, returns:String, refund:String, refundId:String, refundAttemptedAt:Date, refundAttempt:Number,
+  deliveryEstimate:any, razorpayLink:String, razorpayPayment:String, razorpayMode:String, method:String, paymentChoice:String,paymentDetails:any, payment:String, fulfillment:String, returns:String, refund:String, refundId:String, refundAttemptedAt:Date, refundAttempt:Number,
   refundUpdated:Date, codRefundSecret:{type:String,select:false},codRefundDestination:any,codManualLockedAt:Date,codPayoutKey:String,codPayoutSource:{type:String,select:false},codPayoutId:String,codPayoutStatus:String,codPayoutUtr:String,codPayoutCheckedAt:Date,codPayoutFinalAt:Date,stripeSession:String, stripeIntent:String, stripeAttemptedAt:Date,nextPaymentCheckAt:Date, expiresAt:Date, tracking:any, timeline:[any],
   cancellation:any, returnCase:any, deliveredAt:Date, paidAt:Date, stockReleased:Boolean, demo:Boolean
 },{timestamps:true});

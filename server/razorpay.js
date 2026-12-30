@@ -1,5 +1,5 @@
 import express from 'express';
-import {razorpayDetails,razorpayCheckoutOptions,razorpayOriginalTotal,verifiedRazorpayAmounts} from './payment-details.js';
+import {razorpayDetails,razorpayCheckoutOptions,razorpayPaymentMode,razorpayOriginalTotal,verifiedRazorpayAmounts} from './payment-details.js';
 import {createHmac,timingSafeEqual} from 'node:crypto';
 import {Order} from './models.js';
 import {env,fail,origin,txn,hash} from './core.js';
@@ -7,6 +7,7 @@ import {notice} from './notify.js';
 import {deliveryEstimate} from './delivery.js';
 const keyId=(env.RAZORPAY_KEY_ID||'').trim(),keySecret=(env.RAZORPAY_KEY_SECRET||'').trim();
 export const razorpayEnabled=Boolean(keyId&&keySecret);
+export const selectRazorpayMode=(requested,userAgent,total)=>razorpayPaymentMode({requested,userAgent,keyId,total,offerIds:env.RAZORPAY_OFFER_IDS,enabled:env.RAZORPAY_FAST_UPI!=='false'});
 const event=(status,note='')=>({status,actor:'razorpay',at:new Date(),note});
 const reference=order=>'sd-'+String(order._id);
 const valid=(id,prefix)=>typeof id==='string'&&new RegExp('^'+prefix+'_[A-Za-z0-9]+$').test(id);
@@ -37,7 +38,7 @@ async function api(path,method='GET',body,extraHeaders={}){
   if(!response.ok){
     const error=result?.error||{};
     console.error('Razorpay API:',{method,endpoint,mode,status:response.status,code:safeDiagnostic(error.code)||'UNKNOWN',description:safeDiagnostic(error.description)||'No error description returned',field:safeDiagnostic(error.field)||undefined,reason:safeDiagnostic(error.reason)||undefined});
-    fail(502,'Payment service is temporarily unavailable. Retry from your order.');
+    throw Object.assign(new Error('Payment service is temporarily unavailable. Retry from your order.'),{status:502,providerStatus:response.status});
   }
   if(!result||typeof result!=='object'){
     console.error('Razorpay API: Invalid response',{method,endpoint,mode,status:response.status});
@@ -88,16 +89,31 @@ export async function openRazorpay(order,releaseStock){
   if(order.payment!=='awaiting')return {order};
   let link=await findLink(order);
   if(!link&&Date.now()<+order.expiresAt-60000){
-    const options=razorpayCheckoutOptions(env.RAZORPAY_OFFER_IDS);
-    try{link=await api('/payment_links','POST',{amount:order.amounts.total,currency:'INR',accept_partial:false,reference_id:reference(order),expire_by:Math.floor(+order.expiresAt/1000),description:'SolveraDerma order '+String(order._id),customer:{name:order.address.name,...(order.email?{email:order.email}:{}),contact:order.address.phone},notify:{sms:false,email:false},reminder_enable:false,callback_url:origin+'/account/orders/'+order._id,callback_method:'get',...(options?{options}:{})});}
-    catch(error){link=await findLink(order);if(!link)throw error;}
+    const standardOptions=razorpayCheckoutOptions(env.RAZORPAY_OFFER_IDS);
+    const preferred=order.razorpayMode==='direct_upi'&&keyId.startsWith('rzp_live_')&&!standardOptions&&env.RAZORPAY_FAST_UPI!=='false'&&+order.expiresAt-Date.now()>=16*60000?'direct_upi':(order.razorpayMode==='upi_first'||order.razorpayMode==='direct_upi')&&env.RAZORPAY_FAST_UPI!=='false'?'upi_first':'standard';
+    const payload={amount:order.amounts.total,currency:'INR',accept_partial:false,reference_id:reference(order),expire_by:Math.floor(+order.expiresAt/1000),description:'SolveraDerma order '+String(order._id),customer:{name:order.address.name,...(order.email?{email:order.email}:{}),contact:order.address.phone},notify:{sms:false,email:false},reminder_enable:false,callback_url:origin+'/account/orders/'+order._id,callback_method:'get'};
+    const create=async(mode)=>{
+      const options=mode==='direct_upi'?undefined:razorpayCheckoutOptions(env.RAZORPAY_OFFER_IDS,mode==='upi_first');
+      return api('/payment_links','POST',{...payload,...(mode==='direct_upi'?{upi_link:true}:{}),...(options?{options}:{})});
+    };
+    try{link=await create(preferred);}
+    catch(error){
+      // A timeout can mean the link was already created. Never start a second payment with another reference.
+      link=await findLink(order);
+      if(!link){
+        if(error.providerStatus!==400||preferred==='standard')throw error;
+        // A rejected fast checkout can fall back to the original Standard Payment Link.
+        // Both requests use the same unique reference and original server-calculated amount.
+        try{link=await create('standard');}catch(fallbackError){link=await findLink(order);if(!link)throw fallbackError;}
+      }
+    }
   }
   if(!link)return {order};
   const fresh=await sync(order,link,releaseStock);
   if(fresh.payment==='awaiting'&&link.status==='created'){
     const url=new URL(link.short_url);
     if(url.protocol!=='https:'||!['rzp.io','rzp.in','razorpay.com'].some(domain=>url.hostname===domain||url.hostname.endsWith('.'+domain)))fail(502,'Invalid payment link.');
-    return {order:fresh,url:url.href};
+    return {order:fresh,url:url.href,directUpi:link.upi_link===true};
   }
   return {order:fresh};
 }

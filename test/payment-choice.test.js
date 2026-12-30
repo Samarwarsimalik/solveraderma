@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {paymentChoices,paymentLabel,uniqueFaqs} from '../shared/commerce.js';
-import {razorpayDetails,stripeDetails,razorpayPrefill,razorpayCheckoutOptions,verifiedRazorpayAmounts} from '../server/payment-details.js';
+import {razorpayDetails,stripeDetails,razorpayPrefill,razorpayCheckoutOptions,razorpayPaymentMode,verifiedRazorpayAmounts} from '../server/payment-details.js';
 test('all checkout options visible and availability independent',()=>{
  const rows=paymentChoices({total:10000,cod:true},{stripe:true,razorpay:true});
  assert.deepEqual(rows.map(r=>r.id),['razorpay','cod']);
@@ -50,4 +50,20 @@ test('Full and discounted captured Razorpay payments reconcile the actual refund
  assert.equal(verifiedRazorpayAmounts(order,link,{...payment,order_id:'order_other'}),null);
  assert.equal(verifiedRazorpayAmounts(order,link,{...payment,currency:'USD'}),null);
  assert.equal(verifiedRazorpayAmounts(order,{...link,amount_paid:10000},{...payment,amount:10000}).total,10000);
+});
+
+test('fast UPI remains compatible with standard payment links and configured offers',()=>{
+ const android={requested:true,userAgent:'Mozilla Android 15 Mobile',keyId:'rzp_live_example',total:50000};
+ assert.equal(razorpayPaymentMode(android),'direct_upi');
+ assert.equal(razorpayPaymentMode({...android,requested:false}),'standard');
+ assert.equal(razorpayPaymentMode({...android,userAgent:'iPhone'}),'upi_first');
+ assert.equal(razorpayPaymentMode({...android,keyId:'rzp_test_example'}),'upi_first');
+ assert.equal(razorpayPaymentMode({...android,offerIds:'offer_abc'}),'upi_first');
+ assert.equal(razorpayPaymentMode({...android,total:50}),'upi_first');
+ assert.equal(razorpayPaymentMode({...android,userAgent:'Windows'}),'standard');
+ assert.equal(razorpayPaymentMode({...android,enabled:false}),'standard');
+ const options=razorpayCheckoutOptions('offer_abc',true);
+ assert.deepEqual(options.order.offers,['offer_abc']);
+ assert.deepEqual(options.checkout.config.display.blocks.upi_fast.instruments,[{method:'upi'}]);
+ assert.equal(options.checkout.config.display.preferences.show_default_blocks,true);
 });

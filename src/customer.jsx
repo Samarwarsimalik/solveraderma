@@ -167,6 +167,8 @@ function SignedCheckout(){
     [choice,setChoice]=useState(''),[otp,setOtp]=useState(false),[demo,setDemo]=useState(''),[code,setCode]=useState(''),
     [saveAddress,setSaveAddress]=useState(initial.save),[busy,setBusy]=useState(false),[message,setMessage]=useState({});
   const smsOtp=useSmsOtp(setCode);
+  const mobileUpi=/(Android.*Mobile|iPhone|iPod)/i.test(navigator.userAgent);
+  const [fastUpi,setFastUpi]=useState(mobileUpi);
   const addressForm=useRef(null);
   const [locationBusy,setLocationBusy]=useState(false);
   const catalogIds=[...new Set(cart.map(row=>row.product))].sort().join(',');
@@ -245,10 +247,11 @@ function SignedCheckout(){
       await flush();
       const tokenKey='hh-checkout:'+user.id+':'+activeChoice+':'+quote.fingerprint;
       const requestId=sessionStorage.getItem(tokenKey)||crypto.randomUUID();sessionStorage.setItem(tokenKey,requestId);
-      const result=await request('/orders','POST',{...payload(),requestId,fingerprint:quote.fingerprint,method,paymentChoice:activeChoice,code,saveAddress});
+      const result=await request('/orders','POST',{...payload(),requestId,fingerprint:quote.fingerprint,method,paymentChoice:activeChoice,fastUpi:method==='razorpay'&&mobileUpi&&fastUpi,code,saveAddress});
       if(Array.isArray(result.addresses))setUser(old=>old?.id===user.id?{...old,addresses:result.addresses}:old);
       updateCart([],false);sessionStorage.removeItem(tokenKey);
-      if(result.url)location.assign(result.url);
+      if(result.url&&result.directUpi)navigate('/account/orders/'+result.order._id,{replace:true,state:{launchUpi:result.url}});
+      else if(result.url)location.assign(result.url);
       else navigate('/account/orders/'+result.order._id,{replace:true});
     }catch(error){
       if(error.status===409){setQuote(null);setOtp(false);}
@@ -279,7 +282,7 @@ function SignedCheckout(){
             {demo&&<p className="muted">Development code: {demo}</p>}
             {otp&&<OtpBoxes label={verification==='email'?'Email verification code':'Phone verification code'} value={code} onChange={next=>{if(next.length===6)smsOtp.stop();setCode(next);}}/>}
           </>}
-          {method==='razorpay'&&<p className="muted">Payment options and available offers open after you select Pay Now. On a supported phone, select your UPI app in Razorpay; on desktop, scan the QR code.</p>}
+          {method==='razorpay'&&<>{mobileUpi&&<label className="check"><input type="checkbox" checked={fastUpi} onChange={e=>setFastUpi(e.target.checked)}/><span><strong>Quick UPI payment</strong><br/><small>Pay with Google Pay, PhonePe, Paytm or another supported UPI app. Turn off for cards, all payment methods and eligible gateway offers.</small></span></label>}<p className="muted">{mobileUpi&&fastUpi?'Choose a supported UPI app when prompted. Return to your order after payment; confirmation follows payment verification.':'Payment options and available offers open after you select Pay Now. On a supported phone, select your UPI app; on desktop, scan the QR code.'}</p></>}
           <Message {...message}/>
           {quote&&chosen&&!chosen.enabled&&<p role="alert" className="notice error">This payment method is unavailable for your address. Please select another option.</p>}
           <button className="checkout-pay-button" disabled={locationBusy||Boolean(quote&&(!selected||(method==='cod'&&needsCode&&(!otp||code.length!==6))))}>{method==='cod'?'Confirm COD order':quote?'Pay Now · '+money(quote.amounts.total):'Pay Now'}</button>
@@ -455,13 +458,24 @@ function CodRefundDestination({order,onSaved}){
 }
 export function OrderDetail(){
   const {id}=useParams(),record=useLoad('/orders/'+id),{config}=useStore(),[message,setMessage]=useState({}),[busy,setBusy]=useState(false),[action,setAction]=useState('');
+  const currentLocation=useLocation(),navigate=useNavigate(),launchHandled=useRef(false);
+  useEffect(()=>{
+    const launch=currentLocation.state?.launchUpi;
+    if(!launch||launchHandled.current)return;
+    launchHandled.current=true;
+    // Remove one-time launch state before navigating away; returning must not open another payment.
+    navigate(currentLocation.pathname,{replace:true,state:null});
+    try{const url=new URL(launch);if(url.protocol==='https:'&&['rzp.io','rzp.in','razorpay.com'].some(domain=>url.hostname===domain||url.hostname.endsWith('.'+domain)))window.location.assign(url.href);}catch{}
+  },[currentLocation.state,currentLocation.pathname,navigate]);
   useEffect(()=>{
     if(record.data?.payment!=='awaiting'&&!['requesting','pending','requires_action'].includes(record.data?.refund))return;
     let active=true;
     let running=false;
     const check=async()=>{if(running)return;running=true;try{const order=await request('/orders/'+id+'/refresh','POST',{});if(active&&(order.payment!==record.data.payment||order.refund!==record.data.refund)){clearInterval(timer);record.reload();}}catch{}finally{running=false;}};
     const timer=setInterval(check,15000);check();
-    return()=>{active=false;clearInterval(timer);};
+    const returned=()=>{if(document.visibilityState==='visible')check();};
+    document.addEventListener('visibilitychange',returned);window.addEventListener('pageshow',returned);
+    return()=>{active=false;clearInterval(timer);document.removeEventListener('visibilitychange',returned);window.removeEventListener('pageshow',returned);};
   },[id,record.data?.payment,record.data?.refund]);
   async function send(path,body={}){
     setBusy(true);setMessage({});

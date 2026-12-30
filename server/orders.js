@@ -12,7 +12,7 @@ import { address,env,fail,hash,hasRealEmail,id,integer,list,optional,origin,rate
 import { consumeCode,issueCod,permit,signed,validateCode } from './accounts.js';
 import { notice } from './notify.js';
 import {deliveryEstimate,orderSearch} from './delivery.js';
-import {razorpayEnabled,openRazorpay,refreshRazorpay,razorpayWebhook,verifyRazorpayRefund,refundRazorpay,backfillRazorpayDetails} from './razorpay.js';
+import {razorpayEnabled,selectRazorpayMode,openRazorpay,refreshRazorpay,razorpayWebhook,verifyRazorpayRefund,refundRazorpay,backfillRazorpayDetails} from './razorpay.js';
 
 const stripe=env.STRIPE_SECRET_KEY?new Stripe(env.STRIPE_SECRET_KEY,{
   timeout:12000,maxNetworkRetries:2,
@@ -406,7 +406,7 @@ export function orderRoutes(app) {
           await takeStock(priced.lines,session);
           const cod=input.method==='cod';
           const [saved]=await Order.create([{...key,...priced,
-            email:hasRealEmail(req.user.email)?req.user.email:undefined,deliveryEstimate:deliveryEstimate(priced.amounts),method:input.method,paymentChoice:choice,payment:cod?'due':'awaiting',fulfillment:cod?'confirmed':'awaiting_payment',
+            email:hasRealEmail(req.user.email)?req.user.email:undefined,deliveryEstimate:deliveryEstimate(priced.amounts),method:input.method,paymentChoice:choice,...(!cod?{razorpayMode:selectRazorpayMode(input.fastUpi,req.get('user-agent')||'',priced.amounts.total)}:{}),payment:cod?'due':'awaiting',fulfillment:cod?'confirmed':'awaiting_payment',
             returns:'none',refund:'none',expiresAt:cod?null:new Date(Date.now()+45*60000),
             timeline:[event(cod?'confirmed':'stock_reserved','customer')]}],{session});
           const updates={$set:{cart:[]}};
