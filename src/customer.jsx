@@ -5,8 +5,8 @@ import {Link,NavLink,Navigate,useLocation,useNavigate,useParams} from 'react-rou
 import {CreditCard,Smartphone,Mail,MapPin,Truck,UserRound,Heart,Bell,Headphones,LogOut,Camera,LockKeyhole,ArrowRight,ChevronLeft} from 'lucide-react';
 import {request,money,nice} from './api';
 import {useStore} from './state';
-import {AddressForm,emptyAddress} from './location';
-import {newAddress,initialAddress} from '../shared/address.js';
+import {AddressForm,emptyAddress,PhoneField} from './location';
+import {newAddress,initialAddress,checkoutAddressReady,phoneInput,stateName} from '../shared/address.js';
 import {AccountRequired,Empty,Field,Heading,Image,Load,Message,useLoad} from './ui';
 import {Cards} from './shop';
 
@@ -45,7 +45,7 @@ export function SignOut(){
 }
 export function Auth({register=false}){
   const {hydrate,user,config,ready}=useStore(),location=useLocation(),navigate=useNavigate();
-  const [mode,setMode]=useState('choose'),[emailMode,setEmailMode]=useState(register?'register':'login'),[codeStep,setCodeStep]=useState(false),[email,setEmail]=useState(''),[phone,setPhone]=useState(''),[message,setMessage]=useState({}),[busy,setBusy]=useState(false);
+  const [mode,setMode]=useState(register?'register':'login'),[emailMode,setEmailMode]=useState(register?'register':'login'),[codeStep,setCodeStep]=useState(false),[email,setEmail]=useState(''),[phone,setPhone]=useState('+91'),[message,setMessage]=useState({}),[busy,setBusy]=useState(false);
   const [authCode,setAuthCode]=useState(''),smsOtp=useSmsOtp(setAuthCode);
   const params=new URLSearchParams(location.search);
   const from=params.get('next')==='checkout'?'/checkout':location.state?.from;
@@ -58,7 +58,7 @@ export function Auth({register=false}){
     catch(error){setMessage({error:error.message});setBusy(false);}
   }
   function choose(next){smsOtp.stop();setAuthCode('');if(next==='login'||next==='register')setEmailMode(next);setMode(next);setCodeStep(false);setMessage({});}
-  function switchAccount(next){setEmailMode(next);choose('choose');}
+  function switchAccount(next){choose(next);}
   async function submit(event){
     event.preventDefault();const input=Object.fromEntries(new FormData(event.currentTarget));
     setMessage({});setBusy(true);
@@ -88,17 +88,11 @@ export function Auth({register=false}){
     <section className="auth panel">
       <div className="auth-content">
         <div className="auth-wordmark"><BrandLogo/></div>
-        {mode!=='choose'&&<button type="button" className="text auth-back" onClick={()=>choose('choose')} disabled={busy}><ChevronLeft size={17}/> All sign-in options</button>}
-        <header className="auth-intro"><h1>{title}</h1><p>{destination==='/checkout'?'Sign in to complete your purchase.':mode==='choose'?'Choose how you would like to continue.':codeStep?'Enter the six-digit code sent to you.':mode==='phone'?'We will send a verification code to your mobile.':mode==='reset'?'Enter your email to reset your password.':'Continue securely with your email address.'}</p></header>
+        {(mode==='reset'||mode==='phone')&&<button type="button" className="text auth-back" onClick={()=>choose(emailMode)} disabled={busy}><ChevronLeft size={17}/> Back</button>}
+        <header className="auth-intro"><h1>{title}</h1><p>{destination==='/checkout'?'Sign in to complete your purchase.':codeStep?'Enter the six-digit code sent to you.':mode==='phone'?'We will send a verification code to your mobile.':mode==='reset'?'Enter your email to reset your password.':'Continue securely with your email address.'}</p></header>
         <Message error={message.error||googleError} note={message.note}/>
-        {mode==='choose'?<div className="auth-options" role="group" aria-label="Choose sign-in method">
-          {/* <button type="button" className="auth-option auth-option-primary" disabled={busy||!config.phoneAuth} onClick={()=>choose('phone')}><span className="auth-option-icon"><Smartphone size={24}/></span><span><strong>Continue with mobile</strong><small>{config.phoneAuth?'Sign in with a one-time code':'SMS sign-in unavailable'}</small></span><ArrowRight size={19}/></button> */}
-          <button type="button" className="auth-option auth-option-primary" disabled={busy} onClick={()=>choose(emailMode)}><span className="auth-option-icon"><Mail size={24}/></span><span><strong>Continue with email</strong><small>{emailMode==='register'?'Create an account with email':'Use your email and password'}</small></span><ArrowRight size={19}/></button>
-          <div className="auth-divider"><span>or</span></div>
-          <button type="button" className="auth-option google-option" disabled={busy||!config.google} onClick={startGoogle}><span className="auth-option-icon google-mark" aria-hidden="true">G</span><span><strong>Continue with Google</strong><small>{config.google?'Use your Google account':'Google sign-in unavailable'}</small></span><ArrowRight size={19}/></button>
-        </div>:<>
     <form onSubmit={submit} key={mode+(codeStep?'-code':'')}>
-      <fieldset disabled={busy}>{mode==='phone'?<><Field label="Mobile number" name="phone" type="tel" autoComplete="tel" required value={phone} readOnly={codeStep} onChange={e=>setPhone(e.target.value)} placeholder="+91 or 10-digit mobile"/>{!codeStep&&<Field label="Name (for new accounts)" name="name" autoComplete="name" maxLength={80}/>}</>:<Field label="Email" name="email" type="email" autoComplete="email" required value={email} readOnly={codeStep} onChange={e=>setEmail(e.target.value)}/>}
+      <fieldset disabled={busy}>{mode==='phone'?<><PhoneField name="phone" required value={phone} readOnly={codeStep} onChange={setPhone}/>{!codeStep&&<Field label="Name (for new accounts)" name="name" autoComplete="name" maxLength={80}/>}</>:<Field label="Email" name="email" type="email" autoComplete="email" required value={email} readOnly={codeStep} onChange={e=>setEmail(e.target.value)}/>}
         {mode==='register'&&!codeStep&&<Field label="Name" name="name" autoComplete="name" required/>}
         {codeStep&&<OtpBoxes label={mode==='phone'?'SMS code':'Email code'} value={authCode} onChange={next=>{if(next.length===6)smsOtp.stop();setAuthCode(next);}}/>}
         {(mode==='login'||mode==='register'&&!codeStep||mode==='reset'&&codeStep)&&<Field label={mode==='login'?'Password':'New password'} name="password" type="password"
@@ -111,7 +105,7 @@ export function Auth({register=false}){
             {mode==='login'&&<button type="button" className="text" disabled={busy} onClick={()=>choose('reset')}>Forgot password?</button>}
             {codeStep&&<button type="button" className="text" disabled={busy} onClick={()=>{smsOtp.stop();setAuthCode('');setCodeStep(false);}}>Change details or resend</button>}
           </div>
-        </>}
+        {!codeStep&&(mode==='login'||mode==='register')&&<div className="auth-options"><div className="auth-divider"><span>or</span></div><button type="button" className="auth-option google-option" disabled={busy||!config.google} onClick={startGoogle}><span className="auth-option-icon google-mark" aria-hidden="true">G</span><span><strong>Continue with Google</strong><small>{config.google?'Use your Google account':'Google sign-in unavailable'}</small></span><ArrowRight size={19}/></button></div>}
         <div className="auth-bottom">{emailMode==='register'?<>Already have an account? <button type="button" className="text" disabled={busy} onClick={()=>switchAccount('login')}>Sign in</button></>:<>New to SolveraDerma? <button type="button" className="text" disabled={busy} onClick={()=>switchAccount('register')}>Create an account</button></>}</div>
         <Link className="auth-continue" to="/">Continue shopping <ArrowRight size={15}/></Link>
       </div>
@@ -163,13 +157,17 @@ function SignedCheckout(){
   const {user,setUser,cart,config,updateCart,flush}=useStore(),navigate=useNavigate();
   const saved=user.addresses||[],initial=initialAddress(user);
   const [savedId,setSavedId]=useState(initial.id);
-  const [address,setAddress]=useState(initial.value),[coupon,setCoupon]=useState(''),[couponInput,setCouponInput]=useState(''),[couponPreview,setCouponPreview]=useState(null),[couponFeedback,setCouponFeedback]=useState({}),[addressFeedback,setAddressFeedback]=useState({}),[addressLabel,setAddressLabel]=useState('Home'),[quote,setQuote]=useState(null),
+  const [address,setAddress]=useState(initial.value),[coupon,setCoupon]=useState(''),[couponInput,setCouponInput]=useState(''),[couponPreview,setCouponPreview]=useState(null),[couponFeedback,setCouponFeedback]=useState({}),[addressLabel,setAddressLabel]=useState('Home'),[quoteRecord,setQuoteRecord]=useState(null),
     [choice,setChoice]=useState(''),[otp,setOtp]=useState(false),[demo,setDemo]=useState(''),[code,setCode]=useState(''),
     [saveAddress,setSaveAddress]=useState(initial.save),[busy,setBusy]=useState(false),[message,setMessage]=useState({});
   const smsOtp=useSmsOtp(setCode);
   const mobileUpi=/(Android.*Mobile|iPhone|iPod)/i.test(navigator.userAgent);
   const [fastUpi,setFastUpi]=useState(mobileUpi);
   const addressForm=useRef(null);
+  const [quoteLoading,setQuoteLoading]=useState(false),[quoteError,setQuoteError]=useState(''),[quoteRetry,setQuoteRetry]=useState(0);
+  const quoteKey=JSON.stringify({address,items:cart,coupon});
+  const quote=quoteRecord?.key===quoteKey?quoteRecord.data:null;
+  const addressReady=checkoutAddressReady(address);
   const [locationBusy,setLocationBusy]=useState(false);
   const catalogIds=[...new Set(cart.map(row=>row.product))].sort().join(',');
   const catalog=useLoad(catalogIds?'/products?ids='+encodeURIComponent(catalogIds):null);
@@ -185,50 +183,47 @@ function SignedCheckout(){
   const cartIdentity=JSON.stringify(cart);
   const [availableCoupons,setAvailableCoupons]=useState([]),[couponLoading,setCouponLoading]=useState(true),[couponError,setCouponError]=useState('');
   useEffect(()=>{let live=true;setCouponLoading(true);setCouponError('');request('/checkout/coupons','POST',{items:JSON.parse(cartIdentity)}).then(r=>{if(live)setAvailableCoupons(r);}).catch(e=>{if(live){setAvailableCoupons([]);setCouponError(e.message);}}).finally(()=>{if(live)setCouponLoading(false);});return ()=>{live=false;};},[cartIdentity]);
-  function clear(){smsOtp.stop();setQuote(null);setOtp(false);setDemo('');setCode('');setMessage({});}
+  function clear(){smsOtp.stop();setQuoteRecord(null);setQuoteError('');setOtp(false);setDemo('');setCode('');setMessage({});}
   useEffect(()=>{clear();setCoupon('');setCouponPreview(null);setCouponFeedback({});},[cartIdentity]);
   function setLocation(value){setAddress(value);clear();}
   function chooseAddress(id){
-    setSavedId(id);setSaveAddress(!id);setAddressFeedback({});setAddressLabel('Home');
     const entry=saved.find(a=>a.id===id);
-    setLocation(entry?{...emptyAddress,...entry}:newAddress(user));
-  }
-  async function saveNewAddress(){
-    if(locationBusy||!addressForm.current?.reportValidity())return;
-    setBusy(true);setAddressFeedback({});
-    try{
-      const item=await request('/account/addresses','POST',{...address,label:addressLabel});
-      setUser(old=>({...old,addresses:[...(old.addresses||[]),item]}));
-      setSavedId(item.id);setAddress({...emptyAddress,...item});setSaveAddress(false);clear();
-      setAddressFeedback({note:'Address saved and selected.'});
-    }catch(error){setAddressFeedback({error:error.message});}finally{setBusy(false);}
+    const next=entry?{...emptyAddress,...entry,phone:phoneInput(entry.phone)||'+91',region:stateName(entry.region)}:newAddress(user);
+    const usable=Boolean(entry&&checkoutAddressReady(next));
+    setSavedId(usable?id:'');setSaveAddress(!usable);setAddressLabel('Home');setLocation(next);
   }
   const payload=()=>({items:cart,address,coupon,addressLabel});
   async function applyCoupon(raw){
     const next=String(raw||'').trim().toUpperCase();
     if(!next){setCouponFeedback({error:'Enter a coupon code.'});return;}
-    const addressReady=!locationBusy&&addressForm.current?.checkValidity();
     setBusy(true);setCouponFeedback({});setCouponInput(next);
     try{
       await flush();
       const validated=await request('/checkout/coupon','POST',{items:cart,coupon:next});
       setCoupon(validated.code);setCouponPreview(validated);clear();
       setCouponFeedback({note:validated.gift?'Free gift applied to your order.':'Coupon applied.'});
-      if(addressReady)await calculate(null,validated.code);
     }catch(error){setCouponFeedback({error:error.message});}finally{setBusy(false);}
   }
   async function removeCoupon(){
     setCoupon('');setCouponInput('');setCouponPreview(null);setCouponFeedback({});clear();
-    if(!locationBusy&&addressForm.current?.checkValidity())await calculate(null,'');
   }
-  async function calculate(event,couponOverride=coupon){
-    event?.preventDefault();if(locationBusy)return;smsOtp.stop();setBusy(true);setMessage({});setQuote(null);
-    try{
-      await flush();const priced=await request('/checkout/quote','POST',{...payload(),coupon:couponOverride});
-      setQuote(priced);setChoice(activeChoice||priced.paymentOptions?.find(o=>o.enabled)?.id||'');setOtp(false);setCode('');setDemo('');
-    }catch(error){setMessage({error:error.message});}
-    finally{setBusy(false);}
-  }
+  // Fetch the exact, server-priced quote automatically; ignore stale requests after any address/cart/coupon edit.
+  useEffect(()=>{
+    if(!addressReady||locationBusy||busy||quote){setQuoteLoading(false);return;}
+    let current=true;
+    setQuoteLoading(true);setQuoteError('');
+    const timer=setTimeout(async()=>{
+      try{
+        await flush();
+        const priced=await request('/checkout/quote','POST',payload());
+        if(!current)return;
+        setQuoteRecord({key:quoteKey,data:priced});
+        setChoice(old=>priced.paymentOptions?.some(option=>option.id===old&&option.enabled)?old:priced.paymentOptions?.find(option=>option.enabled)?.id||'');
+      }catch(error){if(current)setQuoteError(error.message);}
+      finally{if(current)setQuoteLoading(false);}
+    },400);
+    return()=>{current=false;clearTimeout(timer);};
+  },[quoteKey,addressReady,locationBusy,busy,quoteRetry,quote]);
   async function sendCode(){
     setBusy(true);setMessage({});setCode('');if(verification==='sms')smsOtp.start();else smsOtp.stop();
     try{const result=await request('/checkout/cod','POST',payload());setOtp(true);setDemo(result.demoCode||'');setMessage({note:result.channel==='email'?'Code sent to your verified email.':'Code sent to your delivery number.'});}
@@ -236,12 +231,8 @@ function SignedCheckout(){
   }
   async function place(event){
     event.preventDefault();
-    if(locationBusy)return;smsOtp.stop();
-    if(!quote){
-      if(!addressForm.current?.reportValidity()){setMessage({error:'Please complete your delivery address before making payment.'});return;}
-      await calculate();return;
-    }
-    if(!selected){setMessage({error:'Choose an available payment method for your delivery address.'});return;}
+    if(locationBusy||busy||quoteLoading||!addressReady||!quote||!selected)return;smsOtp.stop();
+    if(method==='cod'&&needsCode&&!otp){await sendCode();return;}
     setBusy(true);setMessage({});
     try{
       await flush();
@@ -254,13 +245,13 @@ function SignedCheckout(){
       else if(result.url)location.assign(result.url);
       else navigate('/account/orders/'+result.order._id,{replace:true});
     }catch(error){
-      if(error.status===409){setQuote(null);setOtp(false);}
+      if(error.status===409){clear();setQuoteRetry(n=>n+1);}
       setMessage({error:error.message});}finally{setBusy(false);}
   }
   return <><Heading title="Checkout"/><div className="columns checkout-columns">
     <section className="panel sticky checkout-payment"><div className="checkout-block-title"><h2>Order summary</h2><span>{cart.reduce((sum,line)=>sum+line.quantity,0)} items</span></div>
       <div className="checkout-summary-lines">{summaryLines.map(line=><div className="checkout-summary-line" key={line.product+':'+line.variant+':'+(line.gift?'gift':'paid')}><Image image={line.image}/><div><strong>{line.title||'Loading product…'}</strong><small>{line.option||''} · Qty {line.quantity}</small></div>{Number.isFinite(line.price)&&<strong>{line.gift?'FREE':money(line.price*line.quantity)}</strong>}</div>)}</div>
-      {!quote?<div className="checkout-estimate"><div><strong>Subtotal</strong><strong>{catalog.data?money(estimated):'—'}</strong></div>{couponPreview?.discount>0&&<div><span>Coupon savings</span><strong>−{money(couponPreview.discount)}</strong></div>}<small>Delivery and tax calculated after your address.</small></div>:<>
+      {!quote?<div className="checkout-estimate"><div><strong>Subtotal</strong><strong>{catalog.data?money(estimated):'—'}</strong></div>{couponPreview?.discount>0&&<div><span>Coupon savings</span><strong>−{money(couponPreview.discount)}</strong></div>}<small>{quoteLoading?'Calculating delivery and final total…':'Delivery and tax calculated automatically after your address.'}</small></div>:<>
         <Breakdown amounts={quote.amounts}/>{Number.isInteger(quote.amounts.deliveryMinDays)&&<p className="delivery-estimate"><Truck size={18}/> Estimated delivery: {quote.amounts.deliveryMinDays}–{quote.amounts.deliveryMaxDays} calendar days after confirmation</p>}
       </>}
         <section className="checkout-coupon-list"><h3>Available offers</h3>{couponLoading?<p className="muted">Checking offers…</p>:couponError?<p className="muted">{couponError}</p>:!availableCoupons.length?<p className="muted">No available offers right now.</p>:availableCoupons.map(c=><div className="checkout-coupon-card" key={c.code}><div><strong>{c.code}</strong><p>{c.type==='gift'?(c.giftTitle||'Free product'):c.type==='percent'?c.amount+'% off':c.type==='fixed'?money(c.amount)+' off':'Advertised offer'}</p><small>{[c.minQuantity?'Buy '+c.minQuantity+' items':'',c.minimum?'Spend '+money(c.minimum):''].filter(Boolean).join(' · ')}</small>{c.reason&&<small>{c.reason}</small>}</div><button type="button" className="outline" disabled={busy||(!c.eligible&&coupon!==c.code)} onClick={()=>coupon===c.code?removeCoupon():applyCoupon(c.code)}>{coupon===c.code?'Remove':c.eligible?'Apply':'Unavailable'}</button></div>)}
@@ -278,30 +269,29 @@ function SignedCheckout(){
           </label>)}</div>
           {!choices.some(row=>row.enabled)&&<p className="notice error">No payment method is currently available. Contact support or change your delivery address.</p>}
           {method==='cod'&&quote?.amounts.cod&&needsCode&&<>
-            <button type="button" className="outline" onClick={sendCode}>{otp?'Resend verification code':verification==='email'?'Send email code':'Send phone code'}</button>
+            {otp&&<button type="button" className="text" onClick={sendCode}>Resend verification code</button>}
             {demo&&<p className="muted">Development code: {demo}</p>}
             {otp&&<OtpBoxes label={verification==='email'?'Email verification code':'Phone verification code'} value={code} onChange={next=>{if(next.length===6)smsOtp.stop();setCode(next);}}/>}
           </>}
           {method==='razorpay'&&<>{mobileUpi&&<label className="check"><input type="checkbox" checked={fastUpi} onChange={e=>setFastUpi(e.target.checked)}/><span><strong>Quick UPI payment</strong><br/><small>Pay with Google Pay, PhonePe, Paytm or another supported UPI app. Turn off for cards, all payment methods and eligible gateway offers.</small></span></label>}<p className="muted">{mobileUpi&&fastUpi?'Choose a supported UPI app when prompted. Return to your order after payment; confirmation follows payment verification.':'Payment options and available offers open after you select Pay Now. On a supported phone, select your UPI app; on desktop, scan the QR code.'}</p></>}
           <Message {...message}/>
           {quote&&chosen&&!chosen.enabled&&<p role="alert" className="notice error">This payment method is unavailable for your address. Please select another option.</p>}
-          <button className="checkout-pay-button" disabled={locationBusy||Boolean(quote&&(!selected||(method==='cod'&&needsCode&&(!otp||code.length!==6))))}>{method==='cod'?'Confirm COD order':quote?'Pay Now · '+money(quote.amounts.total):'Pay Now'}</button>
+          {quoteError&&<div className="notice error" role="alert">{quoteError} <button type="button" className="text" onClick={()=>setQuoteRetry(n=>n+1)}>Retry</button></div>}
+          <button className="checkout-pay-button" disabled={busy||locationBusy||quoteLoading||!quote||!selected||(method==='cod'&&needsCode&&otp&&code.length!==6)}>{busy?'Please wait…':quoteLoading?'Calculating total…':!quote?'Complete delivery address':method==='cod'?(needsCode&&!otp?'Verify to confirm COD':'Confirm COD order'):'Pay Now · '+money(quote.amounts.total)}</button>
         </fieldset></form>
     </section>
     <section className="panel checkout-address"><div className="checkout-block-title"><h2>Delivery address</h2><span><MapPin size={15}/> India</span></div>
       {Boolean(saved.length)&&<div className="checkout-address-picker"><Field label="Saved address"><select value={savedId} disabled={busy||locationBusy} onChange={e=>chooseAddress(e.target.value)}>
-        <option value="" disabled>Select saved address</option>{saved.map(a=><option key={a.id} value={a.id}>{a.label} · {a.city} · {a.postal}</option>)}
-      </select></Field><button type="button" className="outline" disabled={busy||locationBusy||!savedId} onClick={()=>chooseAddress('')}>+ Add new address</button></div>}
-      <form ref={addressForm} onSubmit={calculate}><fieldset disabled={busy}>
+        <option value="">Add new address</option>{saved.map(a=><option key={a.id} value={a.id}>{a.label} · {a.city} · {a.postal}</option>)}
+      </select></Field></div>}
+      <form ref={addressForm} onSubmit={event=>{event.preventDefault();if(!addressReady)addressForm.current?.reportValidity();else if(quoteError)setQuoteRetry(n=>n+1);}}><fieldset disabled={busy}>
         {savedId?<div className="checkout-saved-address"><strong>{address.label||'Delivery address'} · {address.name}</strong><p>{[address.house,address.street,address.landmark,address.city,address.region,address.postal].filter(Boolean).join(', ')}</p><p>{address.phone}</p>{address.instructions&&<small>{address.instructions}</small>}</div>:<>
           <h3>{saved.length?'Add new address':'Enter your delivery address'}</h3>
           <Field label="Address label" value={addressLabel} maxLength={35} onChange={e=>setAddressLabel(e.target.value)}/>
           <AddressForm key={savedId} value={address} onChange={setLocation} onLookupBusy={setLocationBusy} location mapConfig={config.map||{}}/>
-          <button className="outline" type="button" disabled={locationBusy} onClick={saveNewAddress}>Save address</button>
           <label className="check"><input type="checkbox" checked={saveAddress} onChange={e=>setSaveAddress(e.target.checked)}/> Save this address to my account when ordering</label>
         </>}
-        <Message {...addressFeedback}/>
-        <button type="submit" disabled={locationBusy}>{busy?'Please wait…':'Review final total'}</button>
+        <p className="checkout-address-status" role="status">{quote?'Delivery total is ready.':quoteLoading?'Calculating delivery automatically…':'Complete your address to see the total and pay.'}</p>
       </fieldset></form>
     </section>
   </div></>;

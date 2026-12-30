@@ -5,14 +5,11 @@ import {MapPin} from 'lucide-react';
 import {request} from './api';
 import {Field,Message} from './ui';
 
-import {mergeLookup} from '../shared/address.js';
+import {mergeLookup,indiaStates,stateName,phoneInput,phonePattern} from '../shared/address.js';
 export {emptyAddress} from '../shared/address.js';
-const fields=[
-  ['name','Recipient name','shipping name'],['phone','Contact number (+ country code)','shipping tel'],
-  ['house','Flat or house number','shipping address-line1'],['street','Street','shipping address-line2'],
-  ['landmark','Landmark','off'],['postal','Postcode','shipping postal-code'],
-  ['city','City','shipping address-level2'],['region','State','shipping address-level1']
-];
+export function PhoneField({label='Mobile number',value,onChange,...props}){
+  return <Field label={label} type="tel" inputMode="tel" autoComplete="tel" maxLength={16} pattern={phonePattern} placeholder="+91 9876543210" value={value} onChange={e=>onChange(phoneInput(e.target.value))} onBlur={e=>{if(!e.target.value.trim())onChange('+91');}} {...props}/>;
+}
 function PinMap({point,onPoint,config}){
   const container=useRef(null),marker=useRef(null),mapRef=useRef(null);
   const change=useRef(onPoint);
@@ -86,9 +83,16 @@ export function AddressForm({value,onChange,mapConfig={},location=false,onLookup
         <button type="button" disabled={busy} onClick={()=>lookup(pin)}>Confirm delivery pin</button></>}
       <Message {...message}/>
     </div>}
-    <div className="field-grid">{fields.map(([key,label,complete])=>
-      <Field key={key} label={label} required={key!=='landmark'} disabled={busy} value={value[key]||''} type={key==='phone'?'tel':'text'}
-        autoComplete={complete} onChange={e=>set(key,e.target.value)}/>)}</div>
+    <div className="field-grid">
+      <Field label="Full name" required maxLength={80} disabled={busy} value={value.name||''} autoComplete="shipping name" onChange={e=>set('name',e.target.value)}/>
+      <PhoneField label="Mobile number (India +91)" required disabled={busy} value={value.phone||'+91'} onChange={number=>set('phone',number)} autoComplete="shipping tel"/>
+      <Field label="PIN code" required disabled={busy} value={value.postal||''} inputMode="numeric" pattern="[1-9][0-9]{5}" maxLength={6} autoComplete="shipping postal-code" placeholder="6-digit PIN" onChange={e=>set('postal',e.target.value.replace(/\D/g,'').slice(0,6))}/>
+      <Field label="State / UT"><select required disabled={busy} autoComplete="shipping address-level1" value={stateName(value.region)} onChange={e=>set('region',e.target.value)}><option value="">Select state</option>{value.region&&!indiaStates.includes(stateName(value.region))&&<option value={stateName(value.region)}>{stateName(value.region)}</option>}{indiaStates.map(state=><option key={state} value={state}>{state}</option>)}</select></Field>
+      <Field label="City / town" required disabled={busy} maxLength={80} value={value.city||''} autoComplete="shipping address-level2" onChange={e=>set('city',e.target.value)}/>
+      <Field label="Flat / house number" required disabled={busy} maxLength={80} value={value.house||''} autoComplete="shipping address-line1" onChange={e=>set('house',e.target.value)}/>
+      <Field label="Street / locality" required disabled={busy} maxLength={180} value={value.street||''} autoComplete="shipping address-line2" onChange={e=>set('street',e.target.value)}/>
+      <Field label="Landmark (optional)" disabled={busy} maxLength={120} value={value.landmark||''} autoComplete="off" onChange={e=>set('landmark',e.target.value)}/>
+    </div>
     <Field label="Delivery instructions"><textarea rows={2} maxLength={300} disabled={busy} value={value.instructions||''} onChange={e=>set('instructions',e.target.value)}/></Field>
   </>;
 }

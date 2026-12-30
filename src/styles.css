@@ -1011,3 +1011,8 @@ body:has(.home-refresh) .site-header .quick-links .header-bag:hover,
 .checkout-coupon-card>div{min-width:0;overflow-wrap:anywhere}
 @media(max-width:850px){.checkout-address{grid-row:1}.checkout-payment{grid-row:2}}
 @media(max-width:480px){.checkout-address-picker{grid-template-columns:1fr}.checkout-coupon-entry{grid-template-columns:1fr}.checkout-coupon-card{align-items:flex-start;flex-wrap:wrap}}
+
+/* Streamlined checkout: one address selector, compact status and one payment CTA. */
+.checkout-address-picker{grid-template-columns:minmax(0,1fr)}
+.checkout-address-status{font-size:.85rem;color:var(--muted);margin:4px 0 0}
+.checkout-payment .checkout-pay-button:disabled{opacity:.65}
