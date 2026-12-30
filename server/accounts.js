@@ -1,3 +1,4 @@
+import {createCloudMedia} from './media-storage.js';
 import express from "express";
 import { randomBytes,randomInt } from 'node:crypto';
 import { Code, Product, OAuthAttempt, Session, User, Media, Outbox } from './models.js';
@@ -222,7 +223,7 @@ export function accounts(app) {
     await rate('avatar:'+req.user._id,10,60);
     const d=req.body,m=req.get('content-type');
     if(!Buffer.isBuffer(d)||!(m==='image/jpeg'&&d.subarray(0,3).toString('hex')==='ffd8ff'||m==='image/png'&&d.subarray(0,8).toString('hex')==='89504e470d0a1a0a'||m==='image/webp'&&d.subarray(0,4).toString()==='RIFF'&&d.subarray(8,12).toString()==='WEBP'))fail(400,'Choose a valid JPG, PNG or WebP under 2 MB.');
-    const item=await Media.create({mime:m,data:d,bytes:d.length,name:'Profile photo',owner:req.user._id});
+    const item=await createCloudMedia({mime:m,data:d,name:'Profile photo',owner:req.user._id});
     const user=await User.findByIdAndUpdate(req.user._id,{avatar:'/media/'+item._id},{returnDocument:'after'});
     res.json(publicUser(user));
   });

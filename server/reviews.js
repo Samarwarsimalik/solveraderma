@@ -1,3 +1,5 @@
+import {mediaBytes} from './media-storage.js';
+import {reviewPhotoPattern,decodeReviewPhoto,saveReviewPhoto} from './review-media.js';
 import {About,Testimonial,Review,Product,Order,Media,productPublic} from './models.js';
 import {signed,permit,current} from './accounts.js';
 import {fail,id,text,optional,integer,image,rate,list} from './core.js';
@@ -11,11 +13,15 @@ async function photo(value){
   if(img&&(!/^\/media\/[a-f0-9]{24}$/i.test(img.src)||!await Media.exists({_id:id(img.src.slice(7)),owner:null,mime:/^image\//})))fail(400,'Choose an image from the media library.');
   return img;
 }
-function reviewPhotos(values){
-  return list(values||[],'review photos',2).map(v=>{
-    if(typeof v!=='string'||v.length>180000||!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(v)||!Buffer.from(v.split(',')[1],'base64').subarray(0,3).equals(Buffer.from([255,216,255])))fail(400,'Choose up to two small JPEG photos.');
-    return v;
+async function reviewPhotos(values,user,product){
+  const previous=await Review.findOne({product,user},'photos').lean();
+  const entries=list(values||[],'review photos',2).map(v=>{
+    if(typeof v==='string'&&reviewPhotoPattern.test(v)&&previous?.photos?.includes(v))return v;
+    return decodeReviewPhoto(v);
   });
+  const photos=[];
+  for(const entry of entries)photos.push(typeof entry==='string'?entry:await saveReviewPhoto(entry,user,product));
+  return photos;
 }
 export function reviewRoutes(app){
   app.get('/api/about',async(req,res)=>{
@@ -49,7 +55,7 @@ export function reviewRoutes(app){
     await rate('product-review:'+req.user._id,20,60);
     if(!await Product.exists({_id:product,...productPublic}))fail(404,'Product not found.');
     if(!await Order.exists(deliveredQuery(req.user._id,product)))fail(403,'Only customers with a paid, delivered purchase of this product can review it.');
-    const data={name:text(req.user.name||'Customer','Name',100),title:optional(b.title,'Title',120),description:text(b.description,'Review',2500),rating:integer(b.rating,'Rating',1,5),photos:reviewPhotos(b.photos),showAvatar:b.showAvatar===true,avatarPath:b.showAvatar===true?req.user.avatar||'':'',status:'pending'};
+    const data={name:text(req.user.name||'Customer','Name',100),title:optional(b.title,'Title',120),description:text(b.description,'Review',2500),rating:integer(b.rating,'Rating',1,5),photos:await reviewPhotos(b.photos,req.user._id,product),showAvatar:b.showAvatar===true,avatarPath:b.showAvatar===true?req.user.avatar||'':'',status:'pending'};
     await Review.findOneAndUpdate({product,user:req.user._id},{$set:data,$unset:{reply:1}},{upsert:true,returnDocument:'after'});
     res.json({ok:true});
   });
@@ -59,7 +65,18 @@ export function reviewRoutes(app){
     if(!r?.showAvatar||!/^\/media\/[a-f0-9]{24}$/i.test(r.avatarPath||''))return res.sendStatus(404);
     if(r.status!=='published'){const u=await current(req);if(!u||String(u._id)!==String(r.user)&&u.role!=='admin')return res.sendStatus(404);}
     const m=await Media.findOne({_id:id(r.avatarPath.slice(7)),owner:r.user,mime:/^image\//}).select('+data');
-    if(!m)return res.sendStatus(404);res.set('Cache-Control','no-store').type(m.mime).send(m.data);
+    if(!m)return res.sendStatus(404);res.set('Cache-Control','no-store').type(m.mime).send(await mediaBytes(m));
+  });
+  app.get('/review-photo/:id',async(req,res)=>{
+    const mediaId=id(req.params.id),path='/review-photo/'+mediaId;
+    const m=await Media.findOne({_id:mediaId,name:'Review photo',owner:{$ne:null},mime:'image/jpeg'}).lean();
+    if(!m)return res.sendStatus(404);
+    const filter={photos:path,user:m.owner};
+    if(!await Review.exists({...filter,status:'published'})){
+      const u=await current(req);
+      if(!u||(String(u._id)!==String(m.owner)&&u.role!=='admin')||!await Review.exists(filter))return res.sendStatus(404);
+    }
+    res.set('Cache-Control','private, no-store').type(m.mime).send(await mediaBytes(m));
   });
   app.get('/api/admin/reviews',signed,admin,async(req,res)=>{
     const rows=await Review.find().sort({updatedAt:-1}).limit(300).lean();

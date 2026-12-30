@@ -21,7 +21,7 @@ export const Post = model('Post', {
   slug:{type:String,unique:true}, title:String, status:{type:String,index:true}, category:String, tags:[String],
   body:String, excerpt:String, author:String, featured:any, publishAt:{type:Date,index:true}, related:[obj], seo:any
 });
-export const Media = model('Media', { mime:String, data:{type:Buffer,select:false}, bytes:Number, owner:obj, name:String, alt:String, caption:String });
+export const Media = model('Media', { mime:String, data:{type:Buffer,select:false}, cloud:{type:any}, bytes:Number, owner:obj, name:String, alt:String, caption:String });
 export const Settings = model('Settings', {
   key:{type:String,unique:true}, categories:[String], collections:[String], taxBps:Number,
   categoryMedia:[any], collectionMedia:[any], skinConcerns:[any], banners:[any], promotion:any, journalBanner:any, social:any, policies:any, zones:[any], cod:Boolean, coupons:[any], couponClaimVersion:Number, returnDays:Number

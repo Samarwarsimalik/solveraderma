@@ -1,3 +1,4 @@
+import {createCloudMedia} from './media-storage.js';
 import mongoose from 'mongoose';
 import { readFile } from 'node:fs/promises';
 import {env,production,email,newPassword,passwordValue} from './core.js';
@@ -23,7 +24,7 @@ try{
     async function photo(filename,alt){
       const name='Sample / '+filename;
       let media=await Media.findOne({name});
-      if(!media){const data=await readFile(new URL('../public/images/'+filename,import.meta.url));media=await Media.create({mime:'image/jpeg',data,bytes:data.length,name,alt});}
+      if(!media){const data=await readFile(new URL('../public/images/'+filename,import.meta.url));media=await createCloudMedia({mime:'image/jpeg',data,name,alt});}
       return {src:'/media/'+media._id,alt};
     }
     const collection=await photo('collection.jpg','A warm interior with softly lit natural materials');

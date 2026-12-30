@@ -1,3 +1,4 @@
+import {createCloudMedia,serveMedia,cleanupCloud} from './media-storage.js';
 import {withOrderImages} from "./orders.js";
 import {smsEnabled,emailEnabled} from "./notify.js";
 import {codPayoutEnabled,refundStorageEnabled} from './cod-payout.js';
@@ -378,7 +379,9 @@ export function catalog(app){
   app.get('/media/:id',async(req,res)=>{
     const item=await Media.findById(id(req.params.id)).select('+data');
     if(!item)return res.sendStatus(404);
-    if(item.owner){const viewer=await current(req);if(!viewer||viewer.avatar!='/media/'+item._id)return res.sendStatus(404);res.set('Cache-Control','private, no-store');}else res.set('Cache-Control','public, max-age=31536000, immutable');res.type(item.mime);
+    if(item.owner){const viewer=await current(req);if(!viewer||viewer.avatar!='/media/'+item._id)return res.sendStatus(404);res.set('Cache-Control','private, no-store');}else res.set('Cache-Control','public, max-age=31536000, immutable');
+    if(item.cloud?.publicId)return serveMedia(item,res);
+    if(!item.data)return res.sendStatus(404);res.type(item.mime);
     const range=req.get('range');if(item.mime.startsWith('video/')&&range){const m=/^bytes=(\d+)-(\d*)$/.exec(range);const start=m?Number(m[1]):-1,end=m&&m[2]?Math.min(Number(m[2]),item.data.length-1):item.data.length-1;if(start<0||start>end||start>=item.data.length)return res.status(416).set('Content-Range','bytes */'+item.data.length).end();return res.status(206).set({'Accept-Ranges':'bytes','Content-Range':`bytes ${start}-${end}/${item.data.length}`}).send(item.data.subarray(start,end+1));}res.send(item.data);
   });
   app.post('/api/admin/html/validate',signed,content,(req,res)=>res.json({html:richHtml(req.body?.html)}));
@@ -393,13 +396,13 @@ export function catalog(app){
   app.post('/api/admin/media',signed,content,express.raw({type:['image/png','image/jpeg','image/webp'],limit:'5mb'}),async(req,res)=>{
     const mime=req.get('content-type'),data=req.body;
     if(!imageMagic(data,mime))fail(400,'Choose a JPG, PNG or WebP image under 5 MB.');
-    const item=await Media.create({mime,data,bytes:data.length,name:optional(req.get('X-File-Name'),'Filename',180)||'Image',alt:'',caption:''});
+    const item=await createCloudMedia({mime,data,name:optional(req.get('X-File-Name'),'Filename',180)||'Image',alt:'',caption:''});
     res.status(201).json({id:item._id,src:'/media/'+item._id,name:item.name,alt:'',caption:''});
   });
   app.post('/api/admin/video',signed,content,express.raw({type:['video/mp4','video/webm'],limit:'10mb'}),async(req,res)=>{
     const mime=req.get('content-type'),data=req.body;
     if(!Buffer.isBuffer(data)||!(mime==='video/mp4'&&data.subarray(4,8).toString()==='ftyp'||mime==='video/webm'&&data.subarray(0,4).toString('hex')==='1a45dfa3'))fail(400,'Choose a valid MP4 or WebM video under 10 MB.');
-    const item=await Media.create({mime,data,bytes:data.length,name:optional(req.get('X-File-Name'),'Filename',180)||'Video'});
+    const item=await createCloudMedia({mime,data,name:optional(req.get('X-File-Name'),'Filename',180)||'Video'});
     res.status(201).json({src:'/media/'+item._id,alt:''});
   });
   app.patch('/api/admin/media/:id',signed,content,async(req,res)=>{
@@ -409,8 +412,8 @@ export function catalog(app){
   });
   app.delete('/api/admin/media/:id',signed,admin,async(req,res)=>{
     const mediaId=id(req.params.id),filter={_id:mediaId,...libraryImageFilter};
-    await txn(async session=>{
-      const item=await Media.findOne(filter,'_id name').session(session).lean();
+    const removed=await txn(async session=>{
+      const item=await Media.findOne(filter,'_id name cloud').session(session).lean();
       if(!item)fail(404,'Image not found.');
       for(const check of mediaReferenceChecks(String(mediaId))){
         const used=await check.model.collection.findOne(check.query,{projection:{_id:1},session});
@@ -419,7 +422,9 @@ export function catalog(app){
       const deleted=await Media.deleteOne(filter,{session});
       if(!deleted.deletedCount)fail(404,'Image not found.');
       await Audit.create([{actor:req.user._id,type:'media_deleted',entity:mediaId,detail:{name:item.name||'Image'}}],{session});
+      return item;
     });
+    await cleanupCloud(removed);
     res.json({ok:true});
   });
 

@@ -11,7 +11,8 @@
     "build": "vite build",
     "start": "node --env-file-if-exists=.env server/index.js",
     "seed": "node --env-file-if-exists=.env server/seed.js",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "media:migrate": "node --env-file-if-exists=.env server/migrate-cloudinary.js"
   },
   "dependencies": {
     "@tiptap/extension-image": "^3.35.2",

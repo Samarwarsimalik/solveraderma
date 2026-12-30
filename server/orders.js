@@ -1,3 +1,4 @@
+import {mediaBytes} from './media-storage.js';
 import {sameAddress} from '../shared/address.js';
 import {codPayoutEnabled,refundStorageEnabled,normalizeDestination,maskDestination,sealDestination,openDestination,payoutSourceHash,reconcileCodPayout} from './cod-payout.js';
 import express from 'express';
@@ -219,7 +220,9 @@ export async function receipt(order,res) {
   order=await withOrderImages(order);
   const ids=[...new Set(order.lines.map(l=>l.image?.src?.match(/^\/media\/([a-f0-9]{24})$/i)?.[1]).filter(Boolean))];
   const media=ids.length?await Media.find({_id:{$in:ids},owner:null,mime:{$in:['image/jpeg','image/png']}}).select('+data').lean():[];
-  const images=new Map(media.map(m=>['/media/'+m._id,m.data]));
+  const images=new Map();
+  // A missing thumbnail must not block the invoice.
+  for(const m of media){try{images.set('/media/'+m._id,await mediaBytes(m));}catch{}}
   res.type('application/pdf').attachment('solveraderma-order-'+order._id+'.pdf');
   const doc=new PDFDocument({margin:40,size:'A4'});doc.pipe(res);
   const w=doc.page.width-80, left=40, right=left+w;
