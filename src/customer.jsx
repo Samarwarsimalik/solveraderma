@@ -10,18 +10,32 @@ import {newAddress,initialAddress} from '../shared/address.js';
 import {AccountRequired,Empty,Field,Heading,Image,Load,Message,useLoad} from './ui';
 import {Cards} from './shop';
 
+// Keep one real, named OTP input for native iOS/email autofill, with six visual cells.
 function OtpBoxes({label='Verification code',name='code',value,onChange}){
-  const [local,setLocal]=useState(''),refs=useRef([]);
+  const [local,setLocal]=useState(''),[active,setActive]=useState(0);
   const code=value??local,update=onChange||setLocal;
-  const write=(index,raw)=>{
-    const digits=raw.replace(/\D/g,'');if(!digits){update(code.slice(0,index));return;}
-    if(digits.length>=6){update(digits.slice(0,6));refs.current[5]?.focus();return;}
-    const next=(code.slice(0,index)+digits+code.slice(index+digits.length)).slice(0,6);
-    update(next);refs.current[Math.min(index+digits.length,5)]?.focus();
-  };
-  return <div className="otp-field"><span>{label}</span><div className="otp-boxes" role="group" aria-label={label}>
-    {Array.from({length:6},(_,i)=><input key={i} ref={el=>{refs.current[i]=el;}} aria-label={'Digit '+(i+1)} type="text" inputMode="numeric" autoComplete={i===0?'one-time-code':'off'} value={code[i]||''} required pattern="[0-9]" onFocus={e=>e.target.select()} onChange={e=>write(i,e.target.value)} onPaste={e=>{e.preventDefault();write(i,e.clipboardData.getData('text'));}} onKeyDown={e=>{if(e.key==='Backspace'&&!code[i]&&i>0){e.preventDefault();update(code.slice(0,i-1));refs.current[i-1]?.focus();}else if(e.key==='ArrowLeft')refs.current[Math.max(0,i-1)]?.focus();else if(e.key==='ArrowRight')refs.current[Math.min(5,i+1)]?.focus();}}/>)}
-    </div><input type="hidden" name={name} value={code}/></div>;
+  const write=raw=>{const digits=raw.replace(/\D/g,'').slice(0,6);update(digits);setActive(Math.min(digits.length,5));};
+  return <div className="otp-field"><span>{label}</span><div className="otp-boxes">
+    <input className="otp-native-input" aria-label={label} name={name} type="text" inputMode="numeric" autoComplete="one-time-code" autoCapitalize="off" spellCheck={false} value={code} required pattern="[0-9]{6}" maxLength={6} autoFocus onChange={e=>write(e.target.value)} onFocus={e=>{e.target.setSelectionRange(code.length,code.length);setActive(Math.min(code.length,5));}} onSelect={e=>setActive(Math.min(e.target.selectionStart??code.length,5))} onClick={e=>{const cells=e.currentTarget.parentElement.querySelectorAll(".otp-digit");const index=Array.from(cells).findIndex(cell=>e.clientX<=cell.getBoundingClientRect().right);const position=Math.min(index<0?5:index,code.length);e.currentTarget.setSelectionRange(position,Math.min(position+1,code.length));setActive(Math.min(position,5));}} onPaste={e=>{e.preventDefault();const digits=e.clipboardData.getData('text').replace(/\D/g,'');if(digits.length>=6)write(digits);else{const start=e.target.selectionStart??code.length,end=e.target.selectionEnd??start;write(code.slice(0,start)+digits+code.slice(end));}}}/>
+    {Array.from({length:6},(_,i)=><span key={i} aria-hidden="true" className={'otp-digit'+(i===active?' otp-digit-active':'')}>{code[i]||''}</span>)}
+    </div></div>;
+}
+// Android Chromium WebOTP needs to listen before the SMS is requested.
+function useSmsOtp(onCode){
+  const pending=useRef(null);
+  function stop(){pending.current?.abort();pending.current=null;}
+  function start(){
+    stop();
+    if(!window.isSecureContext||!('OTPCredential' in window)||!navigator.credentials?.get)return;
+    const controller=new AbortController();pending.current=controller;
+    const timer=setTimeout(()=>controller.abort(),600000);
+    let receipt;try{receipt=navigator.credentials.get({otp:{transport:['sms']},signal:controller.signal});}catch{clearTimeout(timer);stop();return;}
+    Promise.resolve(receipt).then(result=>{
+      if(pending.current===controller&&!controller.signal.aborted&&/^[0-9]{6}$/.test(result?.code||''))onCode(result.code);
+    }).catch(()=>{}).finally(()=>{clearTimeout(timer);if(pending.current===controller)pending.current=null;});
+  }
+  useEffect(()=>()=>stop(),[]);
+  return {start,stop};
 }
 export function SignOut(){
   const {user,ready,logout}=useStore(),navigate=useNavigate(),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -32,6 +46,7 @@ export function SignOut(){
 export function Auth({register=false}){
   const {hydrate,user,config,ready}=useStore(),location=useLocation(),navigate=useNavigate();
   const [mode,setMode]=useState('choose'),[emailMode,setEmailMode]=useState(register?'register':'login'),[codeStep,setCodeStep]=useState(false),[email,setEmail]=useState(''),[phone,setPhone]=useState(''),[message,setMessage]=useState({}),[busy,setBusy]=useState(false);
+  const [authCode,setAuthCode]=useState(''),smsOtp=useSmsOtp(setAuthCode);
   const params=new URLSearchParams(location.search);
   const from=params.get('next')==='checkout'?'/checkout':location.state?.from;
   const destination=typeof from==='string'&&/^\/(?!\/)[^\\]*$/.test(from)?from:'/account';
@@ -42,15 +57,15 @@ export function Auth({register=false}){
     try{const result=await request('/auth/google/start','POST',{returnTo:destination});window.location.assign(result.url);}
     catch(error){setMessage({error:error.message});setBusy(false);}
   }
-  function choose(next){if(next==='login'||next==='register')setEmailMode(next);setMode(next);setCodeStep(false);setMessage({});}
+  function choose(next){smsOtp.stop();setAuthCode('');if(next==='login'||next==='register')setEmailMode(next);setMode(next);setCodeStep(false);setMessage({});}
   function switchAccount(next){setEmailMode(next);choose('choose');}
   async function submit(event){
     event.preventDefault();const input=Object.fromEntries(new FormData(event.currentTarget));
     setMessage({});setBusy(true);
     try{
       if(mode==='phone'){
-        if(!codeStep){const result=await request('/auth/phone/start','POST',{...input,phone});setCodeStep(true);setMessage({note:result.demoCode?'Development code: '+result.demoCode:'Enter the SMS code sent to your phone.'});}
-        else{const profile=await request('/auth/phone/verify','POST',{...input,phone});await hydrate(profile,true);navigate(destination,{replace:true});}
+        if(!codeStep){setAuthCode('');smsOtp.start();const result=await request('/auth/phone/start','POST',{...input,phone});setCodeStep(true);setMessage({note:result.demoCode?'Development code: '+result.demoCode:'Enter the SMS code sent to your phone.'});}
+        else{smsOtp.stop();const profile=await request('/auth/phone/verify','POST',{...input,phone});await hydrate(profile,true);navigate(destination,{replace:true});}
       }else if(mode==='login'||(mode==='register'&&codeStep)){
         const profile=await request(mode==='login'?'/auth/login':'/auth/verify','POST',{...input,email});
         await hydrate(profile,true);
@@ -62,7 +77,7 @@ export function Auth({register=false}){
         const result=await request(mode==='register'?'/auth/register':'/auth/reset','POST',{...input,email});
         setCodeStep(true);setMessage({note:result.demoCode?'Development code: '+result.demoCode:'If the account is eligible, a code will arrive by email.'});
       }
-    }catch(error){setMessage({error:error.message});}
+    }catch(error){smsOtp.stop();setMessage({error:error.message});}
     finally{setBusy(false);}
   }
   if(!ready)return <p>Loading account…</p>;
@@ -85,7 +100,7 @@ export function Auth({register=false}){
     <form onSubmit={submit} key={mode+(codeStep?'-code':'')}>
       <fieldset disabled={busy}>{mode==='phone'?<><Field label="Mobile number" name="phone" type="tel" autoComplete="tel" required value={phone} readOnly={codeStep} onChange={e=>setPhone(e.target.value)} placeholder="+91 or 10-digit mobile"/>{!codeStep&&<Field label="Name (for new accounts)" name="name" autoComplete="name" maxLength={80}/>}</>:<Field label="Email" name="email" type="email" autoComplete="email" required value={email} readOnly={codeStep} onChange={e=>setEmail(e.target.value)}/>}
         {mode==='register'&&!codeStep&&<Field label="Name" name="name" autoComplete="name" required/>}
-        {codeStep&&<OtpBoxes label={mode==='phone'?'SMS code':'Email code'}/>}
+        {codeStep&&<OtpBoxes label={mode==='phone'?'SMS code':'Email code'} value={authCode} onChange={next=>{if(next.length===6)smsOtp.stop();setAuthCode(next);}}/>}
         {(mode==='login'||mode==='register'&&!codeStep||mode==='reset'&&codeStep)&&<Field label={mode==='login'?'Password':'New password'} name="password" type="password"
           autoComplete={mode==='login'?'current-password':'new-password'} minLength={12} maxLength={128} required/>}
         {mode==='register'&&!codeStep&&<label className="check auth-consent"><input name="marketing" type="checkbox"/><span>Email me about new products and collections</span></label>}
@@ -94,7 +109,7 @@ export function Auth({register=false}){
     </form>
           <div className="auth-form-links">
             {mode==='login'&&<button type="button" className="text" disabled={busy} onClick={()=>choose('reset')}>Forgot password?</button>}
-            {codeStep&&<button type="button" className="text" disabled={busy} onClick={()=>setCodeStep(false)}>Change details or resend</button>}
+            {codeStep&&<button type="button" className="text" disabled={busy} onClick={()=>{smsOtp.stop();setAuthCode('');setCodeStep(false);}}>Change details or resend</button>}
           </div>
         </>}
         <div className="auth-bottom">{emailMode==='register'?<>Already have an account? <button type="button" className="text" disabled={busy} onClick={()=>switchAccount('login')}>Sign in</button></>:<>New to SolveraDerma? <button type="button" className="text" disabled={busy} onClick={()=>switchAccount('register')}>Create an account</button></>}</div>
@@ -151,6 +166,7 @@ function SignedCheckout(){
   const [address,setAddress]=useState(initial.value),[coupon,setCoupon]=useState(''),[couponInput,setCouponInput]=useState(''),[couponPreview,setCouponPreview]=useState(null),[couponFeedback,setCouponFeedback]=useState({}),[addressFeedback,setAddressFeedback]=useState({}),[addressLabel,setAddressLabel]=useState('Home'),[quote,setQuote]=useState(null),
     [choice,setChoice]=useState(''),[otp,setOtp]=useState(false),[demo,setDemo]=useState(''),[code,setCode]=useState(''),
     [saveAddress,setSaveAddress]=useState(initial.save),[busy,setBusy]=useState(false),[message,setMessage]=useState({});
+  const smsOtp=useSmsOtp(setCode);
   const addressForm=useRef(null);
   const [locationBusy,setLocationBusy]=useState(false);
   const catalogIds=[...new Set(cart.map(row=>row.product))].sort().join(',');
@@ -167,7 +183,7 @@ function SignedCheckout(){
   const cartIdentity=JSON.stringify(cart);
   const [availableCoupons,setAvailableCoupons]=useState([]),[couponLoading,setCouponLoading]=useState(true),[couponError,setCouponError]=useState('');
   useEffect(()=>{let live=true;setCouponLoading(true);setCouponError('');request('/checkout/coupons','POST',{items:JSON.parse(cartIdentity)}).then(r=>{if(live)setAvailableCoupons(r);}).catch(e=>{if(live){setAvailableCoupons([]);setCouponError(e.message);}}).finally(()=>{if(live)setCouponLoading(false);});return ()=>{live=false;};},[cartIdentity]);
-  function clear(){setQuote(null);setOtp(false);setDemo('');setCode('');setMessage({});}
+  function clear(){smsOtp.stop();setQuote(null);setOtp(false);setDemo('');setCode('');setMessage({});}
   useEffect(()=>{clear();setCoupon('');setCouponPreview(null);setCouponFeedback({});},[cartIdentity]);
   function setLocation(value){setAddress(value);clear();}
   function chooseAddress(id){
@@ -204,7 +220,7 @@ function SignedCheckout(){
     if(!locationBusy&&addressForm.current?.checkValidity())await calculate(null,'');
   }
   async function calculate(event,couponOverride=coupon){
-    event?.preventDefault();if(locationBusy)return;setBusy(true);setMessage({});setQuote(null);
+    event?.preventDefault();if(locationBusy)return;smsOtp.stop();setBusy(true);setMessage({});setQuote(null);
     try{
       await flush();const priced=await request('/checkout/quote','POST',{...payload(),coupon:couponOverride});
       setQuote(priced);setChoice(activeChoice||priced.paymentOptions?.find(o=>o.enabled)?.id||'');setOtp(false);setCode('');setDemo('');
@@ -212,13 +228,13 @@ function SignedCheckout(){
     finally{setBusy(false);}
   }
   async function sendCode(){
-    setBusy(true);setMessage({});
+    setBusy(true);setMessage({});setCode('');if(verification==='sms')smsOtp.start();else smsOtp.stop();
     try{const result=await request('/checkout/cod','POST',payload());setOtp(true);setDemo(result.demoCode||'');setMessage({note:result.channel==='email'?'Code sent to your verified email.':'Code sent to your delivery number.'});}
-    catch(error){setMessage({error:error.message});}finally{setBusy(false);}
+    catch(error){smsOtp.stop();setMessage({error:error.message});}finally{setBusy(false);}
   }
   async function place(event){
     event.preventDefault();
-    if(locationBusy)return;
+    if(locationBusy)return;smsOtp.stop();
     if(!quote){
       if(!addressForm.current?.reportValidity()){setMessage({error:'Please complete your delivery address before making payment.'});return;}
       await calculate();return;
@@ -252,7 +268,7 @@ function SignedCheckout(){
         <form onSubmit={place}><fieldset disabled={busy}>
           <div className="checkout-block-title payment-heading"><h3 className="payment-title">Payment method</h3><span><LockKeyhole size={14}/> Secure checkout</span></div>
           <div className="payment-options">{choices.map(option=><label key={option.id} className={'payment-option '+(activeChoice===option.id?'selected ':'')+(!option.enabled?'unavailable':'')}>
-            <input type="radio" name="method" value={option.id} checked={activeChoice===option.id} disabled={!option.enabled} onChange={()=>{setChoice(option.id);setMessage({});}}/>
+            <input type="radio" name="method" value={option.id} checked={activeChoice===option.id} disabled={!option.enabled} onChange={()=>{smsOtp.stop();setChoice(option.id);setMessage({});}}/>
             <span className="payment-icon" aria-hidden="true">{option.id==='cod'?<Truck size={22}/>:<CreditCard size={22}/>}</span>
             <span className="payment-copy"><strong>{option.label}</strong><small>{option.enabled?(!quote&&option.id==='cod'?'Availability confirmed after delivery address':option.description):option.reason}</small></span>
             {!option.enabled&&<small className="payment-unavailable">Unavailable</small>}
@@ -261,7 +277,7 @@ function SignedCheckout(){
           {method==='cod'&&quote?.amounts.cod&&needsCode&&<>
             <button type="button" className="outline" onClick={sendCode}>{otp?'Resend verification code':verification==='email'?'Send email code':'Send phone code'}</button>
             {demo&&<p className="muted">Development code: {demo}</p>}
-            {otp&&<OtpBoxes label={verification==='email'?'Email verification code':'Phone verification code'} value={code} onChange={setCode}/>}
+            {otp&&<OtpBoxes label={verification==='email'?'Email verification code':'Phone verification code'} value={code} onChange={next=>{if(next.length===6)smsOtp.stop();setCode(next);}}/>}
           </>}
           {method==='razorpay'&&<p className="muted">Payment options and available offers open after you select Pay Now. On a supported phone, select your UPI app in Razorpay; on desktop, scan the QR code.</p>}
           <Message {...message}/>

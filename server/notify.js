@@ -1,7 +1,7 @@
 import nodemailer from 'nodemailer';
 import { renderEmail } from './emailTemplates.js';
 import { Outbox, Product, User } from './models.js';
-import { env, demo, fail, hasRealEmail } from './core.js';
+import { env, demo, fail, hasRealEmail, origin } from './core.js';
 
 // ==========================================
 // RESEND EMAIL API
@@ -223,7 +223,7 @@ export async function sendSms(
         From: env.TWILIO_FROM,
 
         Body:
-          `SolveraDerma ${purpose} code: ${code}. Expires in 10 minutes.`
+          `SolveraDerma ${purpose} code: ${code}. Expires in 10 minutes.\n\n@${new URL(origin).hostname} #${code}`
       }),
 
       signal: AbortSignal.timeout(12000)
