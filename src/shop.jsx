@@ -176,7 +176,9 @@ function Catalog({items,blog}){
   return <><div className="filters"><div className="search"><Search size={17}/><input aria-label="Search" placeholder={blog?'Search the journal':'Search the shop'} value={query} onChange={e=>set('q',e.target.value)}/></div>
     {[['category','Category',category],...(!blog?[['collection','Collection',collection]]:[]),['tags','Tag',tag]].map(([key,label,value])=>values(key).length>0&&
       <select key={key} aria-label={label} value={value} onChange={e=>set(key==='tags'?'tag':key,e.target.value)}>
-        <option value="">All {label.toLowerCase()}s</option>{values(key).map(name=><option key={name}>{name}</option>)}
+        <option value="">
+  All {key === 'category' ? 'Categories' : label.toLowerCase() + 's'}
+</option>{values(key).map(name=><option key={name}>{name}</option>)}
       </select>)}
     {!blog&&<select aria-label="Sort" value={sort} onChange={e=>set('sort',e.target.value)}><option value="">Newest</option><option value="low">Price low to high</option><option value="high">Price high to low</option></select>}
   </div><Cards items={found} blog={blog}/></>;
