@@ -80,6 +80,14 @@ function permittedAdmin(role,path){
   const section=path.split('/')[2]||'';
   return role==='staff'?['','orders','inquiries','consultations','activity'].includes(section):role==='editor'?['','posts','media'].includes(section):false;
 }
+function WelcomeCoins({user}){
+  const [coins,setCoins]=useState(0);
+  const requested=useRef(null);
+  useEffect(()=>{if(!user?.id){requested.current=null;setCoins(0);return;}if(requested.current===user.id)return;requested.current=user.id;request('/account/welcome-coins/claim','POST').then(data=>{if(requested.current===user.id)setCoins(data.coins||0);}).catch(()=>{requested.current=null;});},[user?.id]);
+  useEffect(()=>{if(!coins)return;const close=e=>{if(e.key==='Escape')setCoins(0);};window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close);},[coins]);
+  if(!coins)return null;
+  return <div className="welcome-coins-overlay" onClick={()=>setCoins(0)}><section role="dialog" aria-modal="true" aria-labelledby="welcome-coins-title" className="welcome-coins-modal" onClick={e=>e.stopPropagation()}><button className="welcome-coins-close" aria-label="Close" onClick={()=>setCoins(0)}><X size={22}/></button><div className="welcome-confetti" aria-hidden="true">{Array.from({length:18},(_,i)=><i key={i} style={{left:`${(i*37)%100}%`,animationDelay:`${i%6*.12}s`,background:['#b98a43','#e5c88b','#98715b'][i%3]}}/>)}</div><div className="welcome-coin-icon" aria-hidden="true">★</div><h2 id="welcome-coins-title">Congratulations!</h2><p>Welcome to SolveraDerma Rewards</p><strong>+{coins} Coins</strong><p>Your welcome coins have been added to your wallet.</p><button autoFocus className="welcome-coins-action" onClick={()=>setCoins(0)}>Start Shopping</button></section></div>;
+}
 function Layout(){
   const {user,ready,cart,error,config,openCart,closeCart}=useStore(),location=useLocation(),navigate=useNavigate();
   const wallet=useLoad(user&&!location.pathname.startsWith('/admin')?'/account/rewards':null);
@@ -94,6 +102,7 @@ function Layout(){
   const protectedAccount=/^\/account(?:\/|$)/.test(location.pathname);
   if(ready&&((admin&&!permittedAdmin(user?.role,location.pathname))||(protectedAccount&&!user)))return <Navigate to="/" replace/>;
   return <>
+    {!admin&&<WelcomeCoins user={user}/>}
     {!admin&&<header className="site-header"><div className="top-strip"><span>Advance Skincare Solution</span><Link to="/account/orders">Track order</Link><Link to="/help">Contact</Link></div>
     <OfferBar offer={config.promotion}/><div className="wrap header-row main-header">
       <Link className="brand brand-wordmark" to="/" aria-label="Solvera Derma home"><BrandLogo decorative/></Link>

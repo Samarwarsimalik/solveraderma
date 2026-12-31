@@ -7,7 +7,7 @@ const model = (name, definition, options = {}) => mongoose.model(name, new Schem
 export const User = model('User', {
   email:{ type:String, unique:true, required:true }, name:String, password:String, googleSub:{type:String,unique:true,sparse:true},
   verified:{ type:Boolean, default:false }, role:{ type:String, enum:['customer','admin','staff','editor'], default:'customer' },
-  avatar:String, phone:String, phoneLogin:{type:String,unique:true,sparse:true}, dob:String, gender:String, marketing:{type:Boolean,default:false}, revision:{ type:Number, default:0 }, addresses:[any], wishlist:[obj], cart:[any], redeemedCoupons:{type:[String],default:[]}, rewardBalance:{type:Number,default:0}
+  avatar:String, phone:String, phoneLogin:{type:String,unique:true,sparse:true}, dob:String, gender:String, marketing:{type:Boolean,default:false}, revision:{ type:Number, default:0 }, addresses:[any], wishlist:[obj], cart:[any], redeemedCoupons:{type:[String],default:[]}, rewardBalance:{type:Number,default:0}, welcomeCoinsPending:{type:Number,default:0}
 });
 export const OAuthAttempt=model('OAuthAttempt',{stateHash:{type:String,unique:true},verifier:String,nonce:String,user:obj,revision:Number,sessionHash:String,returnTo:String,expires:{type:Date,expires:0}});
 export const Session = model('Session', { hash:{type:String,unique:true}, user:obj, revision:Number, expires:{type:Date,expires:0} });
