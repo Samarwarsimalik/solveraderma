@@ -1,3 +1,4 @@
+import {earnedCoins,redemptionLimit} from '../shared/rewards.js';
 import {mediaBytes} from './media-storage.js';
 import {sameAddress} from '../shared/address.js';
 import {codPayoutEnabled,refundStorageEnabled,normalizeDestination,maskDestination,sealDestination,openDestination,payoutSourceHash,reconcileCodPayout} from './cod-payout.js';
@@ -50,7 +51,7 @@ export function couponEligibility(coupon,lines,now=Date.now()){
 function findCoupon(settings,code){
   return (settings.coupons||[]).find(row=>normalizeCouponCode(row.code)===code);
 }
-export function priceBreakdown(lines,settings,postal,couponCode) {
+export function priceBreakdown(lines,settings,postal,couponCode,rewardDiscount=0) {
   const subtotal=lines.reduce((sum,line)=>sum+line.price*line.quantity,0);
   const pin=String(postal).trim().toUpperCase();
   if(!/^[1-9]\d{5}$/.test(pin))fail(400,'Delivery is unavailable for this postcode. Enter a valid Indian PIN code.');
@@ -59,10 +60,11 @@ export function priceBreakdown(lines,settings,postal,couponCode) {
   const code=normalizeCouponCode(couponCode);
   const coupon=code&&findCoupon(settings,code);
   if(code){const reason=couponEligibilityReason(coupon,lines);if(reason)fail(400,reason);}
-  const discount=coupon&&coupon.type!=='gift'?Math.min(subtotal,coupon.type==='percent'?Math.round(subtotal*coupon.amount/100):coupon.amount):0;
+  const couponDiscount=coupon&&coupon.type!=='gift'?Math.min(subtotal,coupon.type==='percent'?Math.round(subtotal*coupon.amount/100):coupon.amount):0;
+  const discount=couponDiscount+rewardDiscount;
   const shipping=zone.freeAbove!=null&&subtotal-discount>=zone.freeAbove?0:zone.fee;
   const tax=Math.round((subtotal-discount+shipping)*(settings.taxBps||0)/10000);
-  return {subtotal,discount,shipping,tax,total:subtotal-discount+shipping+tax,coupon:code||null,zone:zone.name,
+  return {subtotal,discount,...(rewardDiscount?{rewardDiscount}:{}),shipping,tax,total:subtotal-discount+shipping+tax,coupon:code||null,zone:zone.name,
     cod:settings.cod===true&&zone.cod===true,...(Number.isInteger(zone.deliveryMinDays)&&Number.isInteger(zone.deliveryMaxDays)?{deliveryMinDays:zone.deliveryMinDays,deliveryMaxDays:zone.deliveryMaxDays}:{})};
 }
 export function couponLimitReason(coupon,accountUses,totalUses){
@@ -106,7 +108,18 @@ async function giftLine(coupon,lines,session){
 async function quote(input,session,user) {
   const ship=address(input.address),lines=await paidLines(input.items,session);
   const settings=await getSettings(session);
-  const amounts=priceBreakdown(lines,settings,ship.postal,optional(input.coupon,'Coupon',40));
+  let amounts=priceBreakdown(lines,settings,ship.postal,optional(input.coupon,'Coupon',40));
+  const requested=integer(input.rewardCoins??0,'Reward coins',0,100000000);
+  const rules=settings.rewards;
+  let rewards;
+  if(rules.enabled){
+    const account=await User.findById(user,'rewardBalance').session(session||null).lean();
+    const balance=account?.rewardBalance||0;
+    const max=redemptionLimit(balance,amounts.subtotal-amounts.discount,rules);
+    if(requested>max)fail(409,'Reward coins are unavailable for this purchase or your balance has changed. Remove coins or choose a smaller amount.');
+    if(requested)amounts=priceBreakdown(lines,settings,ship.postal,optional(input.coupon,'Coupon',40),requested*rules.coinValue*100);
+    rewards={redeemed:requested,coinsPer100:rules.coinsPer100,coinValue:rules.coinValue,estimatedEarn:earnedCoins(amounts.subtotal-amounts.discount,rules.coinsPer100)};
+  }else if(requested)fail(409,'Reward coins are currently disabled. Remove coins to continue.');
   const coupon=amounts.coupon&&findCoupon(settings,amounts.coupon);
   await checkCoupon(user,coupon,session);
   if(coupon?.type==='gift'){
@@ -115,10 +128,10 @@ async function quote(input,session,user) {
     lines.push(gift);
   }
   const codVerification=codVerificationMode();
-  const fingerprint=hash(JSON.stringify({ship,lines,amounts}));
+  const fingerprint=hash(JSON.stringify({ship,lines,amounts,...(rewards?{rewards}:{})}));
   const options=paymentChoices(amounts,{razorpay:razorpayEnabled,codVerification});
   const cod=options.find(x=>x.id==='cod');if(cod.enabled&&!codVerificationAvailable(codVerification)){cod.enabled=false;cod.reason='COD verification provider is not configured. Contact support.';}
-  return {address:ship,lines,amounts,fingerprint,codVerification,paymentOptions:options};
+  return {address:ship,lines,amounts,...(rewards?{rewards}:{}),fingerprint,codVerification,paymentOptions:options};
 }
 async function takeStock(lines,session) {
   for(const line of lines) {
@@ -245,7 +258,7 @@ export async function receipt(order,res) {
   }
   if(doc.y+150>doc.page.height-50){doc.addPage();header();}
   doc.moveDown();let y=doc.y;for(const [key,label] of [['subtotal','Subtotal'],['discount','Discount'],['shipping','Delivery'],['tax','Tax'],['total','Total']]){
-    const last=key==='total';if(last)doc.rect(left+255,y-2,w-255,27).fill('#164b43');doc.fillColor(last?'white':'#18332e').font(last?'Helvetica-Bold':'Helvetica').fontSize(last?12:10).text(label,left+265,y+4,{width:105}).text((key==='discount'&&order.amounts[key]?'− ':'')+rupee(order.amounts[key]),left+373,y+4,{width:w-382,align:'right'});y+=last?30:22;
+    const last=key==='total';if(last)doc.rect(left+255,y-2,w-255,27).fill('#164b43');doc.fillColor(last?'white':'#18332e').font(last?'Helvetica-Bold':'Helvetica').fontSize(last?12:10).text(key==='discount'&&order.amounts.rewardDiscount?'Discount (incl. coins)':label,left+265,y+4,{width:105}).text((key==='discount'&&order.amounts[key]?'− ':'')+rupee(order.amounts[key]),left+373,y+4,{width:w-382,align:'right'});y+=last?30:22;
   }doc.fillColor('#18332e');doc.y=y+15;doc.font('Helvetica').fontSize(9).text('Thank you for shopping with SolveraDerma.',left,doc.y,{width:w,align:'center'});doc.end();
 }
 export async function withOrderImages(value){
@@ -321,6 +334,13 @@ async function issueRefund(order) {
   await applyRefund(result);
 }
 export function orderRoutes(app) {
+  app.get('/api/account/rewards',signed,async(req,res)=>{
+    const [settings,account,orders]=await Promise.all([
+      getSettings(),User.findById(req.user._id,'rewardBalance').lean(),
+      Order.find({user:req.user._id,rewards:{$exists:true}}).select('rewards rewardEarned rewardRedeemed payment fulfillment returns createdAt').sort({createdAt:-1}).limit(25).lean()
+    ]);
+    res.json({rules:settings.rewards,balance:account?.rewardBalance||0,orders});
+  });
   app.post('/api/checkout/coupons',signed,async(req,res)=>{
     const lines=await paidLines(req.body?.items,null),settings=await getSettings();
     const promotion=settings.promotion||{}, advertised=(promotion.popup||promotion.bar)?normalizeCouponCode(promotion.code):'';

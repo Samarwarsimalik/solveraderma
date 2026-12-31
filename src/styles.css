@@ -1016,3 +1016,12 @@ body:has(.home-refresh) .site-header .quick-links .header-bag:hover,
 .checkout-address-picker{grid-template-columns:minmax(0,1fr)}
 .checkout-address-status{font-size:.85rem;color:var(--muted);margin:4px 0 0}
 .checkout-payment .checkout-pay-button:disabled{opacity:.65}
+
+/* Reward wallet and checkout only: inherit the existing SolveraDerma palette. */
+.reward-example-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
+.reward-example-grid>div{border:1px solid var(--line);border-radius:8px;padding:9px;font-size:.9rem}
+.reward-redemption-entry{grid-template-columns:minmax(0,1fr) auto}
+.reward-redemption-entry>button:last-child{grid-column:1/-1}
+.reward-activity-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.reward-activity-row small{display:block;color:var(--muted);margin-top:4px}
+@media(max-width:480px){.reward-redemption-entry{grid-template-columns:minmax(0,1fr)}}

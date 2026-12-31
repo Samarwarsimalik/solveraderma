@@ -1,4 +1,5 @@
 import mongoose, { Schema } from 'mongoose';
+import {rewardRules,rewardState} from '../shared/rewards.js';
 
 const obj = Schema.Types.ObjectId;
 const any = Schema.Types.Mixed;
@@ -6,7 +7,7 @@ const model = (name, definition, options = {}) => mongoose.model(name, new Schem
 export const User = model('User', {
   email:{ type:String, unique:true, required:true }, name:String, password:String, googleSub:{type:String,unique:true,sparse:true},
   verified:{ type:Boolean, default:false }, role:{ type:String, enum:['customer','admin','staff','editor'], default:'customer' },
-  avatar:String, phone:String, phoneLogin:{type:String,unique:true,sparse:true}, dob:String, gender:String, marketing:{type:Boolean,default:false}, revision:{ type:Number, default:0 }, addresses:[any], wishlist:[obj], cart:[any], redeemedCoupons:{type:[String],default:[]}
+  avatar:String, phone:String, phoneLogin:{type:String,unique:true,sparse:true}, dob:String, gender:String, marketing:{type:Boolean,default:false}, revision:{ type:Number, default:0 }, addresses:[any], wishlist:[obj], cart:[any], redeemedCoupons:{type:[String],default:[]}, rewardBalance:{type:Number,default:0}
 });
 export const OAuthAttempt=model('OAuthAttempt',{stateHash:{type:String,unique:true},verifier:String,nonce:String,user:obj,revision:Number,sessionHash:String,returnTo:String,expires:{type:Date,expires:0}});
 export const Session = model('Session', { hash:{type:String,unique:true}, user:obj, revision:Number, expires:{type:Date,expires:0} });
@@ -24,10 +25,10 @@ export const Post = model('Post', {
 export const Media = model('Media', { mime:String, data:{type:Buffer,select:false}, cloud:{type:any}, bytes:Number, owner:obj, name:String, alt:String, caption:String });
 export const Settings = model('Settings', {
   key:{type:String,unique:true}, categories:[String], collections:[String], taxBps:Number,
-  categoryMedia:[any], collectionMedia:[any], skinConcerns:[any], banners:[any], promotion:any, journalBanner:any, social:any, policies:any, zones:[any], cod:Boolean, coupons:[any], couponClaimVersion:Number, returnDays:Number
+  categoryMedia:[any], collectionMedia:[any], skinConcerns:[any], banners:[any], promotion:any, journalBanner:any, social:any, policies:any, zones:[any], cod:Boolean, coupons:[any], couponClaimVersion:Number, returnDays:Number, rewards:any
 });
 const orderSchema = new Schema({
-  user:{type:obj,index:true}, email:String, requestId:String, fingerprint:String, address:any, lines:[any], amounts:any,
+  user:{type:obj,index:true}, email:String, requestId:String, fingerprint:String, address:any, lines:[any], amounts:any, rewards:any, rewardApplied:Number, rewardEarned:Number, rewardRedeemed:Number,
   deliveryEstimate:any, razorpayLink:String, razorpayPayment:String, razorpayMode:String, method:String, paymentChoice:String,paymentDetails:any, payment:String, fulfillment:String, returns:String, refund:String, refundId:String, refundAttemptedAt:Date, refundAttempt:Number,
   refundUpdated:Date, codRefundSecret:{type:String,select:false},codRefundDestination:any,codManualLockedAt:Date,codPayoutKey:String,codPayoutSource:{type:String,select:false},codPayoutId:String,codPayoutStatus:String,codPayoutUtr:String,codPayoutCheckedAt:Date,codPayoutFinalAt:Date,stripeSession:String, stripeIntent:String, stripeAttemptedAt:Date,nextPaymentCheckAt:Date, expiresAt:Date, tracking:any, timeline:[any],
   cancellation:any, returnCase:any, deliveredAt:Date, paidAt:Date, stockReleased:Boolean, demo:Boolean
@@ -37,6 +38,22 @@ orderSchema.index({stripeSession:1});
 orderSchema.index({'amounts.coupon':1,user:1});
 orderSchema.index({payment:1,expiresAt:1});
 orderSchema.index({method:1,payment:1,nextPaymentCheckAt:1});
+// Every reward transition is part of the same order/stock/payment transaction.
+// The stored applied delta makes duplicate callbacks and retries idempotent.
+orderSchema.pre('save',async function(){
+  if(!this.rewards)return;
+  const next=rewardState(this), previous=this.rewardApplied||0;
+  const delta=next.delta-previous;
+  if(delta){
+    const session=this.$session();
+    if(!session?.inTransaction())throw Error('Reward balance changes require an order transaction.');
+    const filter={_id:this.user};
+    if(this.isNew&&next.redeemed)filter.rewardBalance={$gte:next.redeemed};
+    const updated=await User.updateOne(filter,{$inc:{rewardBalance:delta}},{session});
+    if(!updated.matchedCount)throw Object.assign(Error('Your reward balance changed. Review the checkout total.'),{status:409});
+  }
+  this.rewardApplied=next.delta;this.rewardEarned=next.earned;this.rewardRedeemed=next.redeemed;
+});
 export const Order=mongoose.model('Order',orderSchema);
 export const Outbox=model('Outbox',{ key:{type:String,unique:true}, to:String, subject:String, text:String, template:String, data:any, replyTo:String, inquiry:{type:obj,index:true}, marketing:Boolean, attempts:Number, nextAt:Date, leaseUntil:Date, sentAt:Date, simulated:Boolean, failed:Boolean });
 export const Draft=model('Draft',{ user:obj, key:String, value:any, expires:{type:Date,expires:0} });
@@ -64,7 +81,7 @@ export const defaults = {
 };
 export async function getSettings(session) {
   const cfg=(await Settings.findOne({key:'store'}).session(session||null).lean()) || defaults;
-  return {...cfg,social:{...(cfg.social||{}),whatsapp:cfg.social?.whatsapp||''}};
+  return {...cfg,rewards:rewardRules(cfg.rewards),social:{...(cfg.social||{}),whatsapp:cfg.social?.whatsapp||''}};
 }
 export const productPublic={status:'active'};
 export const postPublic=()=>({

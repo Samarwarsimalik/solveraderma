@@ -3,12 +3,12 @@ import {developerName,whatsappUrl} from '../shared/branding.js';
 import React,{lazy,Suspense,useEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {BrowserRouter,Link,NavLink,Navigate,Route,Routes,useLocation,useNavigate} from 'react-router-dom';
-import {Heart,ShoppingBag,UserRound,Search,Headphones,Camera,Users,Play,Mail,MessageCircle,Menu,X,ChevronDown,Phone,MapPin,Send} from 'lucide-react';
+import {Wallet,Heart,ShoppingBag,UserRound,Search,Headphones,Camera,Users,Play,Mail,MessageCircle,Menu,X,ChevronDown,Phone,MapPin,Send} from 'lucide-react';
 import {Store,useStore} from './state';
 import {CartDrawer} from './cart-drawer';
-import {Detail,Home,HomeConnection,Shop,TaxonomyPage} from './shop';
-import {AccountLayout,Addresses,Auth,SignOut,Cart,Checkout,OrderDetail,OrderHistory,PrintInvoice,Profile,Wishlist,Notifications} from './customer';
-import {Empty,Message,Heading,Rich,Field} from './ui';
+import {Detail,Home,HomeConnection,Shop,TaxonomyPage,SkinConcernPage} from './shop';
+import {AccountLayout,Addresses,Auth,SignOut,Cart,Checkout,OrderDetail,OrderHistory,PrintInvoice,Profile,Wishlist,Notifications,RewardsWallet} from './customer';
+import {Empty,Message,Heading,Rich,Field,useLoad} from './ui';
 import {request} from './api';
 import {useAnalytics} from './analytics';
 import {routeSEO,usePageSEO} from './seo.jsx';
@@ -82,6 +82,8 @@ function permittedAdmin(role,path){
 }
 function Layout(){
   const {user,ready,cart,error,config,openCart,closeCart}=useStore(),location=useLocation(),navigate=useNavigate();
+  const wallet=useLoad(user&&!location.pathname.startsWith('/admin')?'/account/rewards':null);
+  useEffect(()=>{if(user&&!location.pathname.startsWith('/admin'))wallet.reload();},[user?.id,location.pathname]);
   const seo=routeSEO(location.pathname,location.search);
   usePageSEO(seo.title,undefined,!seo.detail);
   useAnalytics(location,seo.detail?location.pathname.split('/').at(-1).replaceAll('-',' '):routeSEO(location.pathname).title||'SolveraDerma');
@@ -98,25 +100,25 @@ function Layout(){
       <form className="header-search" onSubmit={search}><Search size={20}/><input aria-label="Search products" placeholder="Search products, collections and more" value={query} onChange={e=>setQuery(e.target.value)}/><button type="submit" aria-label="Search"><Search size={18}/></button></form>
       <nav aria-label="Account navigation" className="quick-links">
         <NavLink to="/help"><Headphones size={21}/><span>Help</span></NavLink><NavLink to="/wishlist"><Heart size={21}/><span>Saved</span></NavLink>
-        <NavLink to={user?'/account':'/login'}><UserRound size={21}/><span>{user?'Profile':'Sign in'}</span></NavLink>
+        <NavLink className="header-wallet" to={user?'/account/rewards':'/register'}><Wallet size={21}/><span>{user?(wallet.data?Math.max(0,wallet.data.balance)+' coins':'Wallet'):'Wallet'}</span></NavLink><NavLink to={user?'/account':'/login'}><UserRound size={21}/><span>{user?'Profile':'Sign in'}</span></NavLink>
         <button type="button" className="bag header-bag" onClick={openCart} aria-label={'Open shopping bag, '+cart.reduce((sum,row)=>sum+row.quantity,0)+' items'} aria-haspopup="dialog"><ShoppingBag size={21}/><span>{cart.reduce((sum,row)=>sum+row.quantity,0)}</span></button>
         {user&&user.role!=='customer'&&<NavLink to="/admin">Admin</NavLink>}
       </nav><button className="menu-toggle outline" aria-label="Toggle navigation" onClick={()=>setMobile(!mobile)}>{mobile?<X/>:<Menu/>}</button>
     </div><nav className={'wrap category-nav '+(mobile?'open':'')} aria-label="Main navigation"><NavLink to="/">Home</NavLink><NavLink to="/shop">Shop all</NavLink>
       <div className="nav-dropdown"><Link to="/categories">Categories <ChevronDown size={15}/></Link><div className="nav-menu">{(config.categories||[]).map(name=><Link key={name} to={'/shop?category='+encodeURIComponent(name)}>{name}</Link>)}</div></div>
       <div className="nav-dropdown"><Link to="/collections">Collections <ChevronDown size={15}/></Link><div className="nav-menu">{(config.collections||[]).map(name=><Link key={name} to={'/shop?collection='+encodeURIComponent(name)}>{name}</Link>)}</div></div>
-      <div className="nav-dropdown"><a href="/#skin-concerns">Skin concerns <ChevronDown size={15}/></a><div className="nav-menu">{(config.skinConcerns||[]).length?(config.skinConcerns||[]).map(c=><Link key={c.name} to={'/shop?tag='+encodeURIComponent(c.tag)}>{c.name}</Link>):<a href="/#skin-concerns">Browse skin concerns</a>}</div></div>
-      <NavLink to="/consultation">Doctor Consultation</NavLink><NavLink to="/journal">Journal</NavLink><NavLink to="/help">Contact</NavLink>
+      <div className="nav-dropdown"><Link to="/skin-concerns">Skin concerns <ChevronDown size={15}/></Link><div className="nav-menu">{(config.skinConcerns||[]).length?(config.skinConcerns||[]).map(c=><Link key={c.name} to={'/shop?tag='+encodeURIComponent(c.tag)}>{c.name}</Link>):<Link to="/skin-concerns">Browse skin concerns</Link>}</div></div>
+      <NavLink className="mobile-wallet-link" to={user?'/account/rewards':'/register'}>Wallet {user&&wallet.data?`(${Math.max(0,wallet.data.balance)} coins)`:null}</NavLink><NavLink to="/consultation">Doctor Consultation</NavLink><NavLink to="/journal">Journal</NavLink><NavLink to="/help">Contact</NavLink>
     </nav></header>}
     {admin&&<header className="admin-topbar"><div className="wrap admin-topbar-inner"><Link className="brand brand-wordmark" to="/admin" aria-label="Solvera Derma admin"><BrandLogo decorative/></Link><span className="admin-topbar-label">Admin workspace</span><div className="actions"><Link className="button outline" to="/">View store</Link><Link className="admin-profile-link" to="/account"><UserRound size={20}/><span>Account</span></Link></div></div></header>}
     <main className={'wrap '+(admin?'workspace-wrap':'')}>
       <Message error={error}/>
       <Suspense fallback={<p role="status">Loading workspace…</p>}><Routes>
         <Route path="/" element={<Home/>}/><Route path="/about" element={<AboutPage/>}/><Route path="/consultation" element={<ConsultationPage/>}/><Route path="/shop" element={<Shop/>}/><Route path="/shop/:slug" element={<Detail/>}/>
-        <Route path="/categories" element={<TaxonomyPage/>}/><Route path="/collections" element={<TaxonomyPage collection/>}/>
+        <Route path="/skin-concerns" element={<SkinConcernPage/>}/><Route path="/categories" element={<TaxonomyPage/>}/><Route path="/collections" element={<TaxonomyPage collection/>}/>
         <Route path="/journal" element={<Shop blog/>}/><Route path="/journal/:slug" element={<Detail blog/>}/>
         <Route path="/wishlist" element={<Wishlist/>}/><Route path="/cart" element={<Cart/>}/><Route path="/checkout" element={<Checkout/>}/><Route path="/login" element={<Auth key="login"/>}/><Route path="/register" element={<Auth key="register" register/>}/><Route path="/signout" element={<SignOut/>}/>
-        <Route path="/account" element={account(Profile)}/><Route path="/account/addresses" element={account(Addresses)}/><Route path="/account/notifications" element={account(Notifications)}/>
+        <Route path="/account" element={account(Profile)}/><Route path="/account/rewards" element={account(RewardsWallet)}/><Route path="/account/addresses" element={account(Addresses)}/><Route path="/account/notifications" element={account(Notifications)}/>
         <Route path="/account/orders" element={account(OrderHistory)}/><Route path="/account/orders/:id" element={account(OrderDetail)}/><Route path="/account/orders/:id/invoice" element={<PrintInvoice/>}/><Route path="/admin/orders/:id/invoice" element={<PrintInvoice admin/>}/>
         {Object.keys(pages).map(kind=><Route key={kind} path={'/'+kind} element={<Support kind={kind}/>}/>)}
         <Route path="/admin/*" element={<Admin/>}/>

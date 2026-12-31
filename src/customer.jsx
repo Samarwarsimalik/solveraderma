@@ -1,3 +1,4 @@
+import {earnedCoins,redemptionLimit} from '../shared/rewards.js';
 import {BrandLogo} from './brand';
 import React,{useEffect,useRef,useState} from 'react';
 import {paymentChoices,paymentLabel,gatewayLabel,paymentReference} from '../shared/commerce.js';
@@ -90,6 +91,7 @@ export function Auth({register=false}){
         <div className="auth-wordmark"><BrandLogo/></div>
         {(mode==='reset'||mode==='phone')&&<button type="button" className="text auth-back" onClick={()=>choose(emailMode)} disabled={busy}><ChevronLeft size={17}/> Back</button>}
         <header className="auth-intro"><h1>{title}</h1><p>{destination==='/checkout'?'Sign in to complete your purchase.':codeStep?'Enter the six-digit code sent to you.':mode==='phone'?'We will send a verification code to your mobile.':mode==='reset'?'Enter your email to reset your password.':'Continue securely with your email address.'}</p></header>
+        {mode==='register'&&config.rewards?.enabled&&config.rewards.welcomeEnabled&&config.rewards.welcomeCoins>0&&<p className="welcome-coins">Get {config.rewards.welcomeCoins} welcome coins after verification.</p>}
         <Message error={message.error||googleError} note={message.note}/>
     <form onSubmit={submit} key={mode+(codeStep?'-code':'')}>
       <fieldset disabled={busy}>{mode==='phone'?<><PhoneField name="phone" required value={phone} readOnly={codeStep} onChange={setPhone}/>{!codeStep&&<Field label="Name (for new accounts)" name="name" autoComplete="name" maxLength={80}/>}</>:<Field label="Email" name="email" type="email" autoComplete="email" required value={email} readOnly={codeStep} onChange={e=>setEmail(e.target.value)}/>}
@@ -142,8 +144,13 @@ function CartContents({items}){
 export function Cart(){const {cart}=useStore();const ids=[...new Set(cart.map(row=>row.product))].sort().join(',');const record=useLoad(ids?'/products?ids='+encodeURIComponent(ids):null);return <><Heading title="Shopping bag"/>{ids?<Load record={record}>{items=><CartContents items={items}/>}</Load>:<CartContents items={[]}/>}</>;}
 export function Breakdown({amounts}){
   return <dl className="breakdown">
-    {[['subtotal','Subtotal'],['discount','Discount'],['shipping','Delivery'],['tax','Tax'],['total','Total']].map(([key,name])=>
-      <div key={key}><dt>{name}</dt><dd>{key==='discount'&&amounts[key]?'−':''}{money(amounts[key])}</dd></div>)}
+    {[
+      ['subtotal','Subtotal',amounts.subtotal],
+      ['discount','Discount',(amounts.discount||0)-(amounts.rewardDiscount||0)],
+      ...(amounts.rewardDiscount?[['rewardDiscount','Reward coins discount',amounts.rewardDiscount]]:[]),
+      ['shipping','Delivery',amounts.shipping],['tax','Tax',amounts.tax],['total','Total',amounts.total]
+    ].map(([key,name,value])=>
+      <div key={key}><dt>{name}</dt><dd>{['discount','rewardDiscount'].includes(key)&&value?'−':''}{money(value)}</dd></div>)}
   </dl>;
 }
 export function Checkout(){
@@ -165,7 +172,9 @@ function SignedCheckout(){
   const [fastUpi,setFastUpi]=useState(mobileUpi);
   const addressForm=useRef(null);
   const [quoteLoading,setQuoteLoading]=useState(false),[quoteError,setQuoteError]=useState(''),[quoteRetry,setQuoteRetry]=useState(0);
-  const quoteKey=JSON.stringify({address,items:cart,coupon});
+  const wallet=useLoad('/account/rewards');
+  const [rewardCoins,setRewardCoins]=useState(0);
+  const quoteKey=JSON.stringify({address,items:cart,coupon,rewardCoins});
   const quote=quoteRecord?.key===quoteKey?quoteRecord.data:null;
   const addressReady=checkoutAddressReady(address);
   const [locationBusy,setLocationBusy]=useState(false);
@@ -174,6 +183,9 @@ function SignedCheckout(){
   const previewLines=cart.map(line=>{const product=catalog.data?.find(p=>p._id===line.product),variant=product?.variants.find(v=>v.id===line.variant);return {...line,image:product?.images?.[0],title:product?.title,option:variant?.label,price:variant?.price};});
   const summaryLines=quote?.lines||[...previewLines,...(couponPreview?.gift?[couponPreview.gift]:[])];
   const estimated=previewLines.reduce((sum,line)=>sum+(line.price||0)*line.quantity,0);
+  const rewardNet=quote?(quote.amounts.subtotal-quote.amounts.discount+(quote.amounts.rewardDiscount||0)):Math.max(0,estimated-(couponPreview?.discount||0));
+  const maxCoins=wallet.data?redemptionLimit(wallet.data.balance,rewardNet,wallet.data.rules):0;
+  useEffect(()=>{if(wallet.data&&rewardCoins>maxCoins)applyRewardCoins(maxCoins);},[maxCoins,wallet.data,rewardCoins]);
   const choices=quote?(quote.paymentOptions||paymentChoices(quote.amounts,{razorpay:config.razorpay})):paymentChoices({total:1,cod:config.cod===true},{razorpay:config.razorpay});
   const activeChoice=choice||choices.find(row=>row.enabled)?.id||'';
   const chosen=choices.find(row=>row.id===activeChoice);
@@ -184,7 +196,7 @@ function SignedCheckout(){
   const [availableCoupons,setAvailableCoupons]=useState([]),[couponLoading,setCouponLoading]=useState(true),[couponError,setCouponError]=useState('');
   useEffect(()=>{let live=true;setCouponLoading(true);setCouponError('');request('/checkout/coupons','POST',{items:JSON.parse(cartIdentity)}).then(r=>{if(live)setAvailableCoupons(r);}).catch(e=>{if(live){setAvailableCoupons([]);setCouponError(e.message);}}).finally(()=>{if(live)setCouponLoading(false);});return ()=>{live=false;};},[cartIdentity]);
   function clear(){smsOtp.stop();setQuoteRecord(null);setQuoteError('');setOtp(false);setDemo('');setCode('');setMessage({});}
-  useEffect(()=>{clear();setCoupon('');setCouponPreview(null);setCouponFeedback({});},[cartIdentity]);
+  useEffect(()=>{clear();setCoupon('');setCouponPreview(null);setCouponFeedback({});setRewardCoins(0);},[cartIdentity]);
   function setLocation(value){setAddress(value);clear();}
   function chooseAddress(id){
     const entry=saved.find(a=>a.id===id);
@@ -192,7 +204,8 @@ function SignedCheckout(){
     const usable=Boolean(entry&&checkoutAddressReady(next));
     setSavedId(usable?id:'');setSaveAddress(!usable);setAddressLabel('Home');setLocation(next);
   }
-  const payload=()=>({items:cart,address,coupon,addressLabel});
+  const payload=()=>({items:cart,address,coupon,addressLabel,rewardCoins});
+  function applyRewardCoins(value){setRewardCoins(value);clear();}
   async function applyCoupon(raw){
     const next=String(raw||'').trim().toUpperCase();
     if(!next){setCouponFeedback({error:'Enter a coupon code.'});return;}
@@ -200,12 +213,12 @@ function SignedCheckout(){
     try{
       await flush();
       const validated=await request('/checkout/coupon','POST',{items:cart,coupon:next});
-      setCoupon(validated.code);setCouponPreview(validated);clear();
+      setCoupon(validated.code);setCouponPreview(validated);applyRewardCoins(0);
       setCouponFeedback({note:validated.gift?'Free gift applied to your order.':'Coupon applied.'});
     }catch(error){setCouponFeedback({error:error.message});}finally{setBusy(false);}
   }
   async function removeCoupon(){
-    setCoupon('');setCouponInput('');setCouponPreview(null);setCouponFeedback({});clear();
+    setCoupon('');setCouponInput('');setCouponPreview(null);setCouponFeedback({});applyRewardCoins(0);
   }
   // Fetch the exact, server-priced quote automatically; ignore stale requests after any address/cart/coupon edit.
   useEffect(()=>{
@@ -245,7 +258,7 @@ function SignedCheckout(){
       else if(result.url)location.assign(result.url);
       else navigate('/account/orders/'+result.order._id,{replace:true});
     }catch(error){
-      if(error.status===409){clear();setQuoteRetry(n=>n+1);}
+      if(error.status===409){clear();wallet.reload();setQuoteRetry(n=>n+1);}
       setMessage({error:error.message});}finally{setBusy(false);}
   }
   return <><Heading title="Checkout"/><div className="columns checkout-columns">
@@ -259,6 +272,13 @@ function SignedCheckout(){
           {coupon&&<div className="checkout-applied"><strong>{coupon} applied</strong><button type="button" className="text" disabled={busy} onClick={removeCoupon}>Remove coupon</button></div>}
           <Message {...couponFeedback}/>
         </section>
+        {(wallet.data?.rules.enabled||rewardCoins>0)&&<section className="checkout-coupon-list reward-checkout"><h3>Reward coins</h3>
+          {wallet.data&&<><p>{Math.max(0,wallet.data.balance)} coins available</p>
+          <label className="check"><input type="checkbox" checked={rewardCoins>0} disabled={busy||(!maxCoins&&!rewardCoins)} onChange={e=>applyRewardCoins(e.target.checked?maxCoins:0)}/> Apply {maxCoins} coins {maxCoins>0&&('· Save '+money(maxCoins*wallet.data.rules.coinValue*100))}</label>
+          {!maxCoins&&<small className="muted">Not eligible for redemption on this order.</small>}</>}
+
+        </section>}
+        {wallet.error&&<p className="muted">Reward balance unavailable. <button type="button" className="text" onClick={wallet.reload}>Retry</button></p>}
         <form onSubmit={place}><fieldset disabled={busy}>
           <div className="checkout-block-title payment-heading"><h3 className="payment-title">Payment method</h3><span><LockKeyhole size={14}/> Secure checkout</span></div>
           <div className="payment-options">{choices.map(option=><label key={option.id} className={'payment-option '+(activeChoice===option.id?'selected ':'')+(!option.enabled?'unavailable':'')}>
@@ -296,6 +316,18 @@ function SignedCheckout(){
     </section>
   </div></>;
 }
+function RewardExamples({rules}){
+  return <div><p className="muted">Earn {rules.coinsPer100} coins for every ₹100 paid on products.</p><div className="reward-example-grid">{[250,500,750,1000].map(n=><div key={n}><strong>₹{n}</strong> → {earnedCoins(n*100,rules.coinsPer100)} coins</div>)}</div></div>;
+}
+export function RewardsWallet(){
+  const record=useLoad('/account/rewards');
+  return <><Heading title="My reward coins"/><Load record={record}>{({rules,balance,orders})=><div className="stack">
+    <section className="panel stack"><h2>{Math.max(0,balance)} coins available</h2><p>Worth {money(Math.max(0,balance)*rules.coinValue*100)} in shopping discounts · 1 coin = ₹{rules.coinValue}</p>
+    {!rules.enabled?<p className="notice">The reward programme is currently paused. Your earned coins remain in your wallet.</p>:<><RewardExamples rules={rules}/>{balance<rules.minBalance?<><progress value={Math.max(0,balance)} max={Math.max(1,rules.minBalance)}/><p>{rules.minBalance-balance} more coins to unlock redemption.</p></>:<p>Redemption unlocked! Use your coins during checkout.</p>}{rules.minOrder>0&&<p>Minimum purchase to redeem: ₹{rules.minOrder}.</p>}<Link className="button" to="/shop">Shop & earn coins</Link></>}
+    {balance<0&&<p className="muted">A previous return adjusted your balance by {Math.abs(balance)} coins. Future earnings will first clear that adjustment.</p>}
+    </section><section className="panel stack"><h2>Recent reward activity</h2>{orders.length?orders.map(order=><div key={order._id} className="reward-activity-row"><div><Link to={'/account/orders/'+order._id}>Order #{String(order._id).slice(-8).toUpperCase()}</Link><small>{new Date(order.createdAt).toLocaleDateString('en-IN')}</small></div><div>{order.rewardEarned>0&&<strong>+{order.rewardEarned} earned</strong>}{order.rewardRedeemed>0&&<small>−{order.rewardRedeemed} redeemed / reserved</small>}{order.fulfillment==='cancelled'||order.returns==='received'||['refunded','expired','cancelled'].includes(order.payment)?<small>Reversed / cancelled</small>:order.payment!=='paid'?<small>Pending payment · {order.rewards.estimatedEarn} estimated coins</small>:!order.rewardEarned&&!order.rewardRedeemed?<small>No coins earned</small>:null}</div></div>):<p className="muted">No reward activity yet.</p>}</section>
+  </div>}</Load></>;
+}
 export function AccountLayout({children}){
   const {user,ready,logout}=useStore(),navigate=useNavigate();
   const [error,setError]=useState('');
@@ -303,7 +335,7 @@ export function AccountLayout({children}){
   if(!user)return <Navigate to="/" replace/>;
   const complete=Math.round([user.name,user.email,user.avatar,user.phone,user.dob,user.gender].filter(Boolean).length/6*100);
   return <div className="account-shell"><p className="breadcrumb"><Link to="/">Home</Link> / My account</p><div className="dashboard account-dashboard"><aside className="sidebar account-sidebar"><div className="account-identity"><div className="avatar">{user.avatar?<img src={user.avatar} alt="Your profile"/>:<UserRound size={30}/>}</div><div><strong>{user.name}</strong><small>{user.email||user.phone}</small><progress value={complete} max="100"/><small>{complete}% profile complete</small></div></div>
-    <NavLink to="/account" end><UserRound size={19}/> My details</NavLink><NavLink to="/account/orders"><Truck size={19}/> My orders</NavLink><NavLink to="/consultation"><UserRound size={19}/> My consultations</NavLink><NavLink to="/account/addresses"><MapPin size={19}/> My addresses</NavLink><NavLink to="/wishlist"><Heart size={19}/> Wishlist</NavLink><NavLink to="/account/notifications"><Bell size={19}/> Notifications</NavLink><Link to="/help"><Headphones size={19}/> Contact</Link>
+    <NavLink to="/account" end><UserRound size={19}/> My details</NavLink><NavLink to="/account/orders"><Truck size={19}/> My orders</NavLink><NavLink to="/account/rewards"><CreditCard size={19}/> My reward coins</NavLink><NavLink to="/consultation"><UserRound size={19}/> My consultations</NavLink><NavLink to="/account/addresses"><MapPin size={19}/> My addresses</NavLink><NavLink to="/wishlist"><Heart size={19}/> Wishlist</NavLink><NavLink to="/account/notifications"><Bell size={19}/> Notifications</NavLink><Link to="/help"><Headphones size={19}/> Contact</Link>
     <Link className="signout" to="/signout"><LogOut size={19}/> Sign out</Link>
     <Message error={error}/>
   </aside><section className="account-main">{children}</section></div></div>;
@@ -400,6 +432,7 @@ export function OrderSummary({order,admin=false}){
     {(order.fulfillment==='cancelled'||order.returns!=='none'||order.refund!=='none')&&<section className="panel"><h2>Return & refund</h2><p>Return: {nice(order.returns)}</p><p>Refund: {nice(order.refund)}</p>{order.returnCase?.note&&<p>{order.returnCase.note}</p>}{order.refund==='succeeded'?<p>Refund confirmed. The provider has confirmed processing. Check your original payment source or saved COD refund account.</p>:order.refund==='failed'?<p>Refund could not be confirmed. Contact the store for review; do not submit another payout until reconciled.</p>:order.refund==='requesting'||order.refund==='pending'?<p>Refund is being processed. You can refresh the status here.</p>:order.returns==='received'?<p>Item received. The store will process your eligible refund.</p>:order.returns==='requested'?<p>We are reviewing your return request.</p>:order.returns==='approved'?<p>Return approved. Follow the store instructions to send the item back.</p>:order.fulfillment==='cancelled'&&order.payment==='paid'?<p>Cancellation confirmed. Refund initiation is pending; contact support if it does not update.</p>:order.fulfillment==='cancelled'&&order.payment==='cancelled'?<p>Order cancelled. No refund is due because no payment was collected.</p>:null}</section>}
     <section className="panel"><h2>Items & total</h2>{order.lines.map((line,i)=><div className="order-product invoice-product" key={i}><Image image={line.image}/><div><strong>{line.title}</strong><small>Size / variant: {line.option||'Standard'}</small><small>SKU: {line.sku||'—'} · Quantity: {line.quantity}</small><small>Unit price: {money(line.price)}</small></div><strong>{money(line.quantity*line.price)}</strong></div>)}
       <Breakdown amounts={order.amounts}/>
+      {order.rewards&&<p className="muted">Reward coins: {order.rewardEarned||0} earned · {order.rewardRedeemed||0} redeemed/reserved{order.payment!=='paid'&&order.fulfillment!=='cancelled'?' · earnings pending payment':''}</p>}
       {(order.paidAt||['confirmed','processing','shipped','delivered'].includes(order.fulfillment))&&
         <div className="actions"><Link className="button" to={(admin?'/admin/orders/':'/account/orders/')+order._id+'/invoice'}>View / print invoice</Link><a className="button outline" href={'/api/'+(admin?'admin/':'')+'orders/'+order._id+'/receipt'}>Download PDF invoice</a></div>}
     </section>

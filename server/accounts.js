@@ -1,7 +1,7 @@
 import {createCloudMedia} from './media-storage.js';
 import express from "express";
 import { randomBytes,randomInt } from 'node:crypto';
-import { Code, Product, OAuthAttempt, Session, User, Media, Outbox } from './models.js';
+import { getSettings, Code, Product, OAuthAttempt, Session, User, Media, Outbox } from './models.js';
 import { address,demo,digest,email,hasRealEmail,phoneNumber,fail,hash,id,newPassword,origin,passwordMatches,passwordValue,rate,text,txn,optional } from './core.js';
 import {googleEnabled,googleAuthorization,googleIdentity,randomToken,safeReturn} from './google.js';
 import { sendEmail,sendSms,smsEnabled } from './notify.js';
@@ -9,6 +9,7 @@ import { sendEmail,sendSms,smsEnabled } from './notify.js';
 const cookies={httpOnly:true,sameSite:'lax',secure:origin.startsWith('https:'),path:'/'};
 const sessionToken=req=>req.headers.cookie?.match(/(?:^|;\s*)hh_session=([0-9a-f]{64})(?:;|$)/)?.[1];
 const publicUser=u=>({id:String(u._id),email:hasRealEmail(u.email)?u.email:"",phoneVerified:Boolean(u.phoneLogin),name:u.name,role:u.role,addresses:u.addresses,wishlist:u.wishlist,cart:u.cart,avatar:u.avatar||"",phone:u.phone||"",dob:u.dob||"",gender:u.gender||"",marketing:u.marketing===true,googleLinked:Boolean(u.googleSub),hasPassword:Boolean(u.password)});
+async function welcomeBalance(session){const {rewards:r}=await getSettings(session);return r.enabled&&r.welcomeEnabled?r.welcomeCoins:0;}
 export async function current(req) {
   const token=sessionToken(req);
   if(!token)return null;
@@ -105,7 +106,7 @@ export function accounts(app) {
         const linked=await User.findOne({googleSub:identity.sub}).session(session);
         if(linked){if(linked.role!=='customer'||!linked.verified||linked.email!==identity.email)fail(403,'Google account is not eligible.');return linked;}
         if(await User.exists({email:identity.email}).session(session))return null;
-        const [created]=await User.create([{email:identity.email,name:identity.name,googleSub:identity.sub,verified:true,role:'customer',marketing:false}],{session});
+        const [created]=await User.create([{email:identity.email,name:identity.name,googleSub:identity.sub,verified:true,role:'customer',marketing:false,rewardBalance:await welcomeBalance(session)}],{session});
         await Outbox.updateOne({key:'welcome:'+created._id},{$setOnInsert:{to:created.email,subject:'Welcome to SolveraDerma',text:'Your account is ready. Visit '+origin+'/account to complete your profile.',attempts:0,nextAt:new Date()}},{upsert:true,session});
         return created;
       });
@@ -128,7 +129,7 @@ export function accounts(app) {
       const otp=await consumeCode(match,session),existing=await User.findOne({phoneLogin:phone}).session(session);
       if(existing){if(existing.role!=='customer'||!existing.verified)fail(403,'This phone account is unavailable.');return existing;}
       // Unique internal placeholder preserves the existing email index without exposing or mailing it.
-      const [created]=await User.create([{email:'phone-'+randomBytes(24).toString('hex')+'@account.invalid',phone,phoneLogin:phone,name:otp.payload.name,verified:true,role:'customer',marketing:false}],{session});return created;
+      const [created]=await User.create([{email:'phone-'+randomBytes(24).toString('hex')+'@account.invalid',phone,phoneLogin:phone,name:otp.payload.name,verified:true,role:'customer',marketing:false,rewardBalance:await welcomeBalance(session)}],{session});return created;
     });
     await login(req,res,user);
   });
@@ -170,7 +171,7 @@ export function accounts(app) {
       const code=await consumeCode(match,session);
       const registered=await User.findOne({email:mail}).session(session);
       if(registered?.verified)fail(409,'Account already verified. Sign in.');
-      const created=await User.findOneAndUpdate({email:mail},{$set:{name:code.payload.name,password:code.payload.password,marketing:code.payload.marketing===true,verified:true,role:'customer'}},
+      const created=await User.findOneAndUpdate({email:mail},{$set:{name:code.payload.name,password:code.payload.password,marketing:code.payload.marketing===true,verified:true,role:'customer',rewardBalance:await welcomeBalance(session)}},
         {upsert:true,returnDocument:'after',session});
       await Outbox.updateOne({key:'welcome:'+created._id},{$setOnInsert:{to:mail,subject:'Welcome to SolveraDerma',text:'Your account is ready. Visit '+origin+'/account to complete your profile.',attempts:0,nextAt:new Date()}},{upsert:true,session});
       return created;

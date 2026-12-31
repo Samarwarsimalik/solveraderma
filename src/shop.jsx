@@ -104,20 +104,23 @@ function CircularCategories({items,config}){
     })}</HomeCarousel>:<Empty>No categories available yet.</Empty>}
   </section>;
 }
-function SkinConcerns({items,config}){
+function SkinConcerns({items,config,standalone=false}){
   const configured=config.skinConcerns||[];
   const tags=[...new Set(items.flatMap(p=>p.tags||[]))].filter(t=>/^concern:\s*\S/i.test(t));
   const autoTags=tags.map(tag=>({name:tag.replace(/^concern:\s*/i,''),tag}));
   const collections=[...new Set(items.map(p=>p.collection).filter(Boolean))].map(name=>({name,collection:name,image:config.collectionMedia?.find(r=>r.name===name)?.image}));
   // Existing collections provide an initial fallback; dedicated settings override this.
   const concerns=configured.length?configured:autoTags.length?autoTags:collections;
-  return <section id="skin-concerns" className="home-section home-concerns"><HomeHeading eyebrow="Shop by skin concern" title="Targeted care for your skin & hair goals" link="/shop" text="View all concerns"/>
-    {concerns.length?<HomeCarousel columns={5} label="skin concerns">{concerns.map((c,i)=>{
-      const item=items.find(p=>c.tag?(p.tags||[]).includes(c.tag)&&p.images?.[0]:p.collection===c.collection&&p.images?.[0]);
-      return <Link key={c.name+":"+i} className="concern-tile" to={'/shop?'+(c.tag?'tag':'collection')+'='+encodeURIComponent(c.tag||c.collection)}><Image image={c.image||item?.images?.[0]} fallback={i%2?storyPhoto:skincareFallback}/><div className="concern-tile-copy"><h3>{c.name}</h3><ArrowRight size={16}/></div></Link>;
-    })}</HomeCarousel>:<Empty>Explore our shop to find products for your routine. <Link to="/shop">Browse skincare</Link></Empty>}
+  const cards=concerns.map((c,i)=>{
+    const item=items.find(p=>c.tag?(p.tags||[]).includes(c.tag)&&p.images?.[0]:p.collection===c.collection&&p.images?.[0]);
+    return <Link key={c.name+":"+i} className="concern-tile" to={'/shop?'+(c.tag?'tag':'collection')+'='+encodeURIComponent(c.tag||c.collection)}><Image image={c.image||item?.images?.[0]} fallback={i%2?storyPhoto:skincareFallback}/><div className="concern-tile-copy"><h3>{c.name}</h3><ArrowRight size={16}/></div></Link>;
+  });
+  if(standalone)return <section className="home-section home-concerns" aria-label="Skin concerns"><div className="concern-page-grid">{cards}</div></section>;
+  return <section id="skin-concerns" className="home-section home-concerns"><HomeHeading eyebrow="Shop by skin concern" title="Targeted care for your skin & hair goals" link="/skin-concerns" text="View all concerns"/>
+    {concerns.length?<HomeCarousel columns={5} label="skin concerns">{cards}</HomeCarousel>:<Empty>Explore our shop to find products for your routine. <Link to="/shop">Browse skincare</Link></Empty>}
   </section>;
 }
+export function SkinConcernPage(){const products=useLoad('/products'),{config}=useStore();return <div className="concern-page"><Load record={products}>{items=><SkinConcerns items={items} config={config} standalone/>}</Load></div>;}
 function NewArrivals({items}){
   const [active,setActive]=useState('');
   const tabs=[...new Set(items.map(p=>p.category).filter(Boolean))];

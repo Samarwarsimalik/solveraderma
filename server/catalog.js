@@ -1,3 +1,4 @@
+import {rewardRules} from '../shared/rewards.js';
 import {createCloudMedia,serveMedia,cleanupCloud} from './media-storage.js';
 import {withOrderImages} from "./orders.js";
 import {smsEnabled,emailEnabled} from "./notify.js";
@@ -207,6 +208,8 @@ export function promotionEntry(value={}) {
   return {popup:value?.popup===true,bar:value?.bar===true,title:optional(value?.title,'Offer title',100),description:optional(value?.description,'Offer message',500),code,link,button:optional(value?.button,'Button label',40),image:image(value?.image),announcement:optional(value?.announcement,'Announcement',220),theme:['dark','cream','red'].includes(value?.theme)?value.theme:'dark'};
 }
 function settings(input) {
+  const r=rewardRules(input.rewards);
+  const rewards={enabled:r.enabled===true,welcomeEnabled:r.welcomeEnabled===true,welcomeCoins:integer(r.welcomeCoins,"Welcome coins",0,1000000),coinsPer100:integer(r.coinsPer100,'Coins per ₹100',0,100),coinValue:integer(r.coinValue,'Rupees per coin',1,100),minBalance:integer(r.minBalance,'Minimum coin balance',0,1000000),minOrder:integer(r.minOrder,'Minimum shopping amount (₹)',0,1000000)};
   const categories=list(input.categories??[],'categories',80).map(value=>text(value,'Category',80));
   const collections=list(input.collections??[],'collections',80).map(value=>text(value,'Collection',80));
   const zones=list(input.zones??[],'shipping zones',60).map(row=>({
@@ -235,7 +238,7 @@ function settings(input) {
   const banners=list(input.banners??[],'banners',8).map(row=>({image:image(row.image,true),mobileImage:image(row.mobileImage),title:text(row.title,'Banner title',100),description:richHtml(row.description),link:optional(row.link,'Banner link',500),products:[...new Set(list(row.products??[],'Banner products',3).map(x=>String(id(x))))]})).map(row=>{if(row.link&&!/^\/(?![\/\\])[^\\]*$/.test(row.link))fail(400,'Banner link must be an internal path.');return row;});
   const policies={};for(const key of ['terms','privacy','shipping','returns','help','faq'])policies[key]=richHtml(input.policies?.[key]);
   policies.faqItems=uniqueFaqs(list(input.policies?.faqItems??[],'FAQs',40).map(row=>({question:text(row.question,'Question',180),answer:richHtml(row.answer)})));
-  return {skinConcerns:skinConcernEntries(input.skinConcerns),categoryMedia:taxonomy(input.categoryMedia,categories),collectionMedia:taxonomy(input.collectionMedia,collections),banners,promotion:promotionEntry(input.promotion),...(Object.hasOwn(input,'journalBanner')?{journalBanner:journalBannerEntry(input.journalBanner)}:{}),social,policies,categories:[...new Set(categories)],collections:[...new Set(collections)],zones,coupons,taxBps:integer(input.taxBps,'Tax basis points',0,10000),
+  return {...(Object.hasOwn(input,'rewards')?{rewards}:{}),skinConcerns:skinConcernEntries(input.skinConcerns),categoryMedia:taxonomy(input.categoryMedia,categories),collectionMedia:taxonomy(input.collectionMedia,collections),banners,promotion:promotionEntry(input.promotion),...(Object.hasOwn(input,'journalBanner')?{journalBanner:journalBannerEntry(input.journalBanner)}:{}),social,policies,categories:[...new Set(categories)],collections:[...new Set(collections)],zones,coupons,taxBps:integer(input.taxBps,'Tax basis points',0,10000),
     returnDays:integer(input.returnDays,'Return days',1,365),cod:input.cod===true};
 }
 export const MEDIA_PAGE_SIZE=60;
@@ -352,7 +355,7 @@ export function catalog(app){
   });
   app.get('/api/config',async(req,res)=>{
     const cfg=await getSettings();
-    res.json({skinConcerns:cfg.skinConcerns||[],collections:cfg.collections,categories:cfg.categories,categoryMedia:(cfg.categoryMedia||[]).map(r=>({...r,description:readRich(r.description)})),collectionMedia:(cfg.collectionMedia||[]).map(r=>({...r,description:readRich(r.description)})),banners:(cfg.banners||[]).map(r=>({...r,description:readRich(r.description)})),promotion:cfg.promotion||null,journalBanner:cfg.journalBanner||null,social:cfg.social||{},policies:publicPolicies(cfg.policies),returnDays:cfg.returnDays,razorpay:Boolean(env.RAZORPAY_KEY_ID&&env.RAZORPAY_KEY_SECRET),google:Boolean(env.GOOGLE_CLIENT_ID&&env.GOOGLE_CLIENT_SECRET),online:Boolean(env.RAZORPAY_KEY_ID&&env.RAZORPAY_KEY_SECRET),phoneAuth:smsEnabled(),codRefundAvailable:refundStorageEnabled(),codPayoutAvailable:codPayoutEnabled(),cod:cfg.cod,
+    res.json({rewards:cfg.rewards,skinConcerns:cfg.skinConcerns||[],collections:cfg.collections,categories:cfg.categories,categoryMedia:(cfg.categoryMedia||[]).map(r=>({...r,description:readRich(r.description)})),collectionMedia:(cfg.collectionMedia||[]).map(r=>({...r,description:readRich(r.description)})),banners:(cfg.banners||[]).map(r=>({...r,description:readRich(r.description)})),promotion:cfg.promotion||null,journalBanner:cfg.journalBanner||null,social:cfg.social||{},policies:publicPolicies(cfg.policies),returnDays:cfg.returnDays,razorpay:Boolean(env.RAZORPAY_KEY_ID&&env.RAZORPAY_KEY_SECRET),google:Boolean(env.GOOGLE_CLIENT_ID&&env.GOOGLE_CLIENT_SECRET),online:Boolean(env.RAZORPAY_KEY_ID&&env.RAZORPAY_KEY_SECRET),phoneAuth:smsEnabled(),codRefundAvailable:refundStorageEnabled(),codPayoutAvailable:codPayoutEnabled(),cod:cfg.cod,
       map:{tile:env.MAP_TILE_URL||'https://tile.openstreetmap.org/{z}/{x}/{y}.png',attribution:env.MAP_TILE_ATTRIBUTION||'© OpenStreetMap contributors',reverse:Boolean(env.REVERSE_GEOCODE_URL)}});
   });
   app.post('/api/checkout/reverse',signed,async(req,res)=>{
@@ -597,7 +600,7 @@ export function catalog(app){
     });
     res.json(data);
   });
-  app.get('/api/admin/users',signed,admin,async(req,res)=>res.json((await User.find({},'name email phone role verified').sort({createdAt:-1}).limit(200).lean()).map(u=>({...u,email:u.email?.endsWith('.invalid')?'':u.email}))));
+  app.get('/api/admin/users',signed,admin,async(req,res)=>res.json((await User.find({},'name email phone role verified rewardBalance').sort({createdAt:-1}).limit(200).lean()).map(u=>({...u,email:u.email?.endsWith('.invalid')?'':u.email}))));
   app.patch('/api/admin/users/:id',signed,admin,async(req,res)=>{
     const target=id(req.params.id),role=req.body?.role;
     if(!['customer','staff','editor','admin'].includes(role))fail(400,'Invalid role.');

@@ -1,3 +1,4 @@
+import {rewardRules} from '../shared/rewards.js';
 import {paymentLabel} from '../shared/commerce.js';
 import React,{useEffect,useState} from 'react';
 import {Link,NavLink,useNavigate,useParams} from 'react-router-dom';
@@ -33,6 +34,7 @@ export function AdminLayout({children}){
       ['Media library','/admin/media',ImagePlus,['admin','editor']]
     ]],
     ['Store settings',[
+      ['Reward coins','/admin/rewards',Wallet,['admin']],
       ['Tax','/admin/tax',Receipt,['admin']],
       ['Delivery','/admin/delivery',Truck,['admin']],
       ['Homepage banners','/admin/banners',PanelTop,['admin']],
@@ -456,6 +458,7 @@ const settingsTabs={
   categories:{title:'Categories',description:'Organize products by type and manage category images.',fields:['categories','categoryMedia'],icon:Layers},
   collections:{title:'Collections',description:'Curate product groups and their storefront imagery.',fields:['collections','collectionMedia'],icon:Tags},
   'skin-concerns':{title:'Skin concerns',description:'Manage the homepage skin concern tiles and their matching product tags.',fields:['skinConcerns'],icon:Tags},
+  rewards:{title:'Reward coins',description:'Manage purchase rewards, redemption value and eligibility.',fields:['rewards'],icon:Wallet},
   coupons:{title:'Coupons',description:'Manage discount codes, minimum spends and expiration.',fields:['coupons'],icon:Percent},
   tax:{title:'Tax',description:'Configure the tax rate applied at checkout.',fields:['taxBps'],icon:Receipt},
   delivery:{title:'Delivery',description:'Manage shipping zones, fees, COD and return window.',fields:['zones','cod','returnDays'],icon:Truck},
@@ -522,16 +525,31 @@ function SettingsForm({initial,section}){
     event.preventDefault();setBusy(true);setMessage({});
     try{
       const payload=Object.fromEntries(tab.fields.map(key=>[key,form[key]??(['categoryMedia','collectionMedia','skinConcerns','coupons','zones','banners'].includes(key)?[]:{})]));
+      if(section==='rewards')payload.rewards=rewardRules(form.rewards);
       if(section==='categories'||section==='collections')payload[section]=[...new Set(payload[section].map(x=>x.trim()).filter(Boolean))];
       const result=await request('/admin/settings/'+section,'PATCH',payload);
       setForm(result);refreshConfig?.();setMessage({note:tab.title+' saved.'});
     }catch(error){setMessage({error:error.message});}finally{setBusy(false);}
   }
+  const reward=rewardRules(form.rewards);
+  const rewardField=(key,value)=>field('rewards',{...reward,[key]:value});
   const taxonomy=section==='categories'||section==='collections',mediaKey=section==='categories'?'categoryMedia':'collectionMedia';
   return <form onSubmit={save}><fieldset className="stack" disabled={busy}>
     <Message {...message}/>
     {taxonomy&&<><section className="panel"><h2>{tab.title} list</h2><Field label={tab.title+' · one per line'}><textarea rows={4} value={(form[section]||[]).join('\n')} onChange={e=>field(section,e.target.value.split('\n'))}/></Field><p className="muted">Use the same name in each product to include it in this group.</p></section>
     <section className="panel"><h2>Images & banners</h2><TaxonomyMedia names={form[section]||[]} rows={form[mediaKey]||[]} onChange={v=>field(mediaKey,v)}/></section></>}
+    {section==='rewards'&&<section className="panel stack"><h2>Reward programme</h2>
+      <label className="check"><input type="checkbox" checked={reward.enabled} onChange={e=>rewardField('enabled',e.target.checked)}/> Enable reward coins</label>
+      <label className="check"><input type="checkbox" checked={reward.welcomeEnabled} onChange={e=>rewardField('welcomeEnabled',e.target.checked)}/> Enable new account bonus</label>
+      <div className="field-grid"><Field label="Welcome coins" type="number" min="0" max="1000000" step="1" required value={reward.welcomeCoins} onChange={e=>rewardField('welcomeCoins',Number(e.target.value))}/>
+        <Field label="Coins earned per ₹100" type="number" min="0" max="100" step="1" required value={reward.coinsPer100} onChange={e=>rewardField('coinsPer100',Number(e.target.value))}/>
+        <Field label="Redemption value (₹ per coin)" type="number" min="1" max="100" step="1" required value={reward.coinValue} onChange={e=>rewardField('coinValue',Number(e.target.value))}/>
+        <Field label="Minimum wallet balance to redeem (0 = anytime)" type="number" min="0" max="1000000" step="1" required value={reward.minBalance} onChange={e=>rewardField('minBalance',Number(e.target.value))}/>
+        <Field label="Minimum purchase amount in ₹ (0 = no minimum)" type="number" min="0" max="1000000" step="1" required value={reward.minOrder} onChange={e=>rewardField('minOrder',Number(e.target.value))}/>
+      </div>
+      <p>Example: {['250','500','750','1000'].map(n=>'₹'+n+' = '+Math.floor(Number(n)*reward.coinsPer100/100)+' coins').join(' · ')}</p>
+      <p className="muted">Coins are earned on merchandise actually paid for, excluding delivery and tax. A minimum ₹1 merchandise payment remains. Turning the programme off prevents new earnings and redemption without deleting saved balances. Existing orders retain their original reward rules.</p>
+    </section>}
     {section==='skin-concerns'&&<SkinConcernEditor items={form.skinConcerns||[]} onChange={v=>field('skinConcerns',v)} products={catalog.data||[]}/>}
     {section==='banners'&&<section className="panel"><h2>Carousel banners</h2>{(form.banners||[]).map((b,i)=>{const change=(key,value)=>field('banners',form.banners.map((x,j)=>i===j?{...x,[key]:value}:x));return <div key={i} className="panel"><div className="field-grid"><div><h3>Desktop image</h3><SingleImage label="Upload desktop banner" item={b.image} onChange={v=>change('image',v)}/></div><div><h3>Mobile image (optional)</h3><SingleImage label="Upload mobile banner" item={b.mobileImage} onChange={v=>change('mobileImage',v)}/></div></div><Field label="Headline" value={b.title} onChange={e=>change('title',e.target.value)}/><h3>Description</h3><RichEditor initial={b.description||''} onChange={value=>change('description',value)}/><Field label="Internal link (e.g. /shop)" value={b.link} onChange={e=>change('link',e.target.value)}/><BannerProductPicker ids={b.products||[]} products={catalog.data||[]} onChange={v=>change('products',v)}/><button type="button" className="text" onClick={()=>field('banners',form.banners.filter((_,j)=>i!==j))}>Remove banner</button></div>;})}<button type="button" className="outline" disabled={(form.banners||[]).length>=8} onClick={()=>field('banners',[...(form.banners||[]),{title:'',description:'',link:'/shop',image:null}])}>Add banner</button></section>}
     {section==='promotion'&&<><PromotionEditor value={form.promotion||{}} onChange={v=>field('promotion',v)}/>{form.promotion?.code&&!form.coupons?.some(c=>c.code===form.promotion.code.trim().toUpperCase()&&c.active&&c.showAtCheckout!==false&&(!c.expiresAt||+new Date(c.expiresAt)>Date.now()))&&<p className="notice error">The advertised code is not an active, visible, unexpired coupon. <Link to="/admin/coupons">Configure it under Coupons</Link> before advertising it.</p>}</>}
@@ -578,7 +596,7 @@ export function People(){
     catch(error){setMessage({error:error.message});}finally{setBusy('');}
   }
   return <><Heading title="People & permissions"/><Message {...message}/><Load record={record}>{rows=><div className="table-wrap"><table>
-    <thead><tr><th>Name</th><th>Email</th><th>Role</th></tr></thead><tbody>{rows.map(row=><tr key={row._id}><td>{row.name}</td><td>{row.email||row.phone||'—'}</td>
+    <thead><tr><th>Name</th><th>Email</th><th>Reward coins</th><th>Role</th></tr></thead><tbody>{rows.map(row=><tr key={row._id}><td>{row.name}</td><td>{row.email||row.phone||'—'}</td><td>{row.rewardBalance||0}</td>
       <td><select aria-label={'Role for '+row.name} disabled={row._id===user.id||busy===row._id} value={row.role} onChange={e=>update(row._id,e.target.value)}>
         {['customer','staff','editor','admin'].map(role=><option key={role}>{role}</option>)}
       </select></td></tr>)}</tbody></table></div>}</Load></>;

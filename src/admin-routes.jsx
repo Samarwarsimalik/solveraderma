@@ -12,7 +12,7 @@ export default function AdminRoutes(){
     <Route path="posts" element={<ContentList blog/>}/><Route path="posts/:id" element={<ContentEditor blog/>}/>
     <Route path="orders" element={<AdminOrders/>}/><Route path="orders/:id" element={<AdminOrder/>}/>
     <Route path="media" element={<LibraryPage/>}/><Route path="settings" element={<SettingsPage/>}/>
-    {['categories','collections','skin-concerns','coupons','tax','delivery','banners','promotion','journal-banner','social','policies'].map(section=><Route key={section} path={section} element={<SettingsPage section={section}/>}/>)}
+    {['categories','collections','skin-concerns','coupons','rewards','tax','delivery','banners','promotion','journal-banner','social','policies'].map(section=><Route key={section} path={section} element={<SettingsPage section={section}/>}/>)}
     <Route path="users" element={<People/>}/><Route path="inquiries" element={<Inquiries/>}/><Route path="consultations" element={<AdminConsultations/>}/><Route path="activity" element={<Activity/>}/>
     <Route path="*" element={<Navigate to="/" replace/>}/>
   </Routes></AdminLayout>;

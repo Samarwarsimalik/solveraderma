@@ -14,6 +14,7 @@ export const settingsSections={
   collections:['collections','collectionMedia'],
   'skin-concerns':['skinConcerns'],
   coupons:['coupons'],
+  rewards:['rewards'],
   tax:['taxBps'],
   delivery:['zones','cod','returnDays'],
   banners:['banners'],
