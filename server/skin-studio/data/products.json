@@ -1,0 +1,150 @@
+[
+  {
+    "id": "solvera-facewash",
+    "name": "Solvera Oil Controlling Foaming Facewash with Salicylic Acid, Glycolic Acid & Tea Tree Oil – 60 ml",
+    "category": "Cleanser",
+    "tags": [
+      "oily",
+      "combination",
+      "shine"
+    ],
+    "description": "Oil-control foaming cleanser listed by Solvera. Contains exfoliating acids; avoid if irritated.",
+    "url": "https://solveraderma.com/shop/solvera-oil-controlling-foaming-facewash-with-salicylic-acid-glycolic-acid-tea-tree-oil-60-ml",
+    "image": "https://solveraderma.com/media/6b2bbc9ebe43597ff6886cc8",
+    "price": 459,
+    "active": true,
+    "reviewed": false,
+    "storeListed": true,
+    "exfoliating": true,
+    "sensitiveSuitable": false,
+    "inStock": true,
+    "ingredients": [
+      "Salicylic Acid",
+      "Glycolic Acid",
+      "Tea Tree Oil"
+    ],
+    "placeholder": false
+  },
+  {
+    "id": "solvera-aquagel",
+    "name": "Solvera Sunscreen Aquagel SPF 50 – 50 ml",
+    "category": "Sun protection",
+    "tags": [
+      "all",
+      "basic",
+      "spots",
+      "lines"
+    ],
+    "description": "Lightweight SPF 50 aquagel for a daily sun-care routine, as listed on the store.",
+    "url": "https://solveraderma.com/shop/solvera-sunscreen-aquagel-spf-50-50-ml",
+    "image": "https://solveraderma.com/media/6b2bbdf7be43597ff6886cd3",
+    "price": 750,
+    "active": true,
+    "reviewed": false,
+    "storeListed": true,
+    "exfoliating": false,
+    "sensitiveSuitable": false,
+    "inStock": true,
+    "ingredients": [],
+    "placeholder": false
+  },
+  {
+    "id": "epidure-fc",
+    "name": "Iberia Epidure FC 72H Face Moisturizer Gel Crème with Ceramides – 50 g",
+    "category": "Moisturizer",
+    "tags": [
+      "all",
+      "dry",
+      "normal",
+      "combination",
+      "oily",
+      "hydration"
+    ],
+    "description": "Gel-crème moisturizer with ceramides for a hydration-focused routine.",
+    "url": "https://solveraderma.com/shop/iberia-epidure-fc-face-moisturizer-50g",
+    "image": "https://solveraderma.com/media/6b324c5a15ab11d1012a1dce",
+    "price": 420,
+    "active": true,
+    "reviewed": false,
+    "storeListed": true,
+    "exfoliating": false,
+    "sensitiveSuitable": false,
+    "inStock": true,
+    "ingredients": [
+      "Ceramides"
+    ],
+    "placeholder": false
+  },
+  {
+    "id": "hyafab",
+    "name": "Hyafab Low Molecular Hyaluronic Acid Solution – 30 ml",
+    "category": "Serum",
+    "tags": [
+      "dry",
+      "hydration"
+    ],
+    "description": "Hyaluronic acid solution listed under dryness and dehydration. An optional hydration-care item.",
+    "url": "https://solveraderma.com/shop/hyafab-low-molecular-hyaluronic-acid-30ml",
+    "image": "https://solveraderma.com/media/6b320d17cf15c3334ded620c",
+    "price": 1230,
+    "active": true,
+    "reviewed": false,
+    "storeListed": true,
+    "exfoliating": false,
+    "sensitiveSuitable": false,
+    "inStock": true,
+    "ingredients": [
+      "Hyaluronic Acid"
+    ],
+    "placeholder": false
+  },
+  {
+    "id": "niaderm",
+    "name": "Dermarise Niaderm Niacinamide Advance Serum – 30 ml",
+    "category": "Serum",
+    "tags": [
+      "oily",
+      "combination",
+      "shine",
+      "pores",
+      "texture"
+    ],
+    "description": "Niacinamide facial serum listed in skin serums. Optional appearance-care product; check the product label.",
+    "url": "https://solveraderma.com/shop/dermarise-niaderm-niacinamide-advance-serum-30ml",
+    "image": "https://solveraderma.com/media/6b34bab01a9c399494001b9e",
+    "price": 980,
+    "active": true,
+    "reviewed": false,
+    "storeListed": true,
+    "exfoliating": false,
+    "sensitiveSuitable": false,
+    "inStock": true,
+    "ingredients": [
+      "Niacinamide"
+    ],
+    "placeholder": false
+  },
+  {
+    "id": "biomelin",
+    "name": "Dermarise Biomelin Tranexamic Acid & Alpha Arbutin Serum – 30 ml",
+    "category": "Serum",
+    "tags": [
+      "spots"
+    ],
+    "description": "Store-listed product for uneven-looking tone and visible spots. Optional cosmetic product, not treatment for a diagnosed condition.",
+    "url": "https://solveraderma.com/shop/dermarise-biomelin-serum-30ml",
+    "image": "https://solveraderma.com/media/6b34d2c90ec29b61b3d7c615",
+    "price": 1290,
+    "active": true,
+    "reviewed": false,
+    "storeListed": true,
+    "exfoliating": false,
+    "sensitiveSuitable": false,
+    "inStock": true,
+    "ingredients": [
+      "Tranexamic Acid",
+      "Alpha Arbutin"
+    ],
+    "placeholder": false
+  }
+]

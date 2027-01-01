@@ -1025,3 +1025,48 @@ body:has(.home-refresh) .site-header .quick-links .header-bag:hover,
 .reward-activity-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
 .reward-activity-row small{display:block;color:var(--muted);margin-top:4px}
 @media(max-width:480px){.reward-redemption-entry{grid-template-columns:minmax(0,1fr)}}
+
+/* Skin Studio — fixed bottom-right face scanner, above WhatsApp. */
+.skin-studio-float {
+  position: fixed !important;
+  right: 23px;
+  bottom: 23px;
+  z-index: 99;
+  width: 57px;
+  height: 57px;
+  border: 1px solid #51352e;
+  border-radius: 50%;
+  display: grid !important;
+  place-items: center;
+  background: #51352e !important;
+  color: #ffffff !important;
+  box-shadow: 0 5px 18px #51352e45;
+  text-decoration: none !important;
+  transition: background .2s ease, transform .2s ease;
+}
+.skin-studio-float.has-whatsapp { bottom: 92px; }
+.skin-studio-float > svg {
+  display: block;
+  width: 29px;
+  height: 29px;
+  stroke: currentColor;
+  color: #ffffff;
+}
+.skin-studio-float:hover {
+  background: #a4513c !important;
+  border-color: #a4513c;
+  transform: translateY(-2px);
+}
+.skin-studio-float:focus-visible {
+  outline: 2px solid #a4513c;
+  outline-offset: 4px;
+}
+@media (max-width: 760px) {
+  .skin-studio-float { bottom: calc(76px + env(safe-area-inset-bottom)); }
+  .skin-studio-float.has-whatsapp { bottom: calc(145px + env(safe-area-inset-bottom)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skin-studio-float { transition: none; }
+  .skin-studio-float:hover { transform: none; }
+}
+@media print { .skin-studio-float { display: none !important; } }

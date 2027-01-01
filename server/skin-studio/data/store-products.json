@@ -1,0 +1,546 @@
+[
+  {
+    "slug": "dermarise-biomelin-serum-30ml",
+    "title": "Dermarise Biomelin Tranexamic Acid & Alpha Arbutin Serum – 30 ml",
+    "category": "Pigmentation & Dark Spots",
+    "status": "active",
+    "variants": [
+      {
+        "price": 129000,
+        "stock": 28
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b34d2c90ec29b61b3d7c615"
+      }
+    ]
+  },
+  {
+    "slug": "chosen-retinolite-pycno-undereye-gel-30ml",
+    "title": "CHOSEN Retinolite Pycno Undereye Gel – 30 ml",
+    "category": "Dark Circles",
+    "status": "active",
+    "variants": [
+      {
+        "price": 120000,
+        "stock": 26
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b34d2990ec29b61b3d7c610"
+      }
+    ]
+  },
+  {
+    "slug": "cosmofix-b-rite-ultra-cream-30g",
+    "title": "Cosmofix B-Rite Ultra Skin Brightening Cream – 30 g",
+    "category": "Pigmentation & Dark Spots",
+    "status": "active",
+    "variants": [
+      {
+        "price": 48000,
+        "stock": 29
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b34d2500ec29b61b3d7c609"
+      }
+    ]
+  },
+  {
+    "slug": "tor-natura-collagen-peptides-powder-premium-coffee-169-5g",
+    "title": "TOR Natura Type 1 Collagen Peptides Powder Premium Coffee – 169.5 g",
+    "category": "Collagen",
+    "status": "active",
+    "variants": [
+      {
+        "price": 320500,
+        "stock": 29
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b34ba6f1a9c399494001b9a"
+      }
+    ]
+  },
+  {
+    "slug": "dermarise-niaderm-niacinamide-advance-serum-30ml",
+    "title": "Dermarise Niaderm Niacinamide Advance Serum – 30 ml",
+    "category": "Skin serums",
+    "status": "active",
+    "variants": [
+      {
+        "price": 98000,
+        "stock": 29
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b34bab01a9c399494001b9e"
+      }
+    ]
+  },
+  {
+    "slug": "dermarise-biovit-c-vitamin-c-serum-pump-30ml",
+    "title": "Dermarise Biovit C 20% Vitamin C Complex Liposomal Serum Pump – 30 ml",
+    "category": "Skin serums",
+    "status": "active",
+    "variants": [
+      {
+        "price": 149000,
+        "stock": 29
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b34bbdb1a9c399494001bb3"
+      }
+    ]
+  },
+  {
+    "slug": "dermarise-rosa-kz-ketoconazole-zinc-pyrithione-shampoo-100ml",
+    "title": "Dermarise Rosa KZ Ketoconazole & Zinc Pyrithione Shampoo – 100 ml",
+    "category": "Hair care",
+    "status": "active",
+    "variants": [
+      {
+        "price": 35000,
+        "stock": 29
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b34baf71a9c399494001ba4"
+      }
+    ]
+  },
+  {
+    "slug": "dermarise-azibright-azelaic-acid-serum-30ml",
+    "title": "Dermarise Azibright Azelaic Acid Serum – 30 ml",
+    "category": "Pigmentation & Dark Spots",
+    "status": "active",
+    "variants": [
+      {
+        "price": 160000,
+        "stock": 29
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b34bb331a9c399494001baa"
+      }
+    ]
+  },
+  {
+    "slug": "klm-lulizol-luliconazole-cream-1-percent-20g",
+    "title": "KLM Lulizol Luliconazole Cream IP 1% w/w – 20 g",
+    "category": "Antifungal Care",
+    "status": "active",
+    "variants": [
+      {
+        "price": 21000,
+        "stock": 34
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b324be815ab11d1012a1dc2"
+      }
+    ]
+  },
+  {
+    "slug": "zydus-fair-insta-skin-lightening-cream-20g",
+    "title": "Zydus Fair Insta Skin Lightening Cream – 20 g",
+    "category": "Glow",
+    "status": "active",
+    "variants": [
+      {
+        "price": 45000,
+        "stock": 34
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b324c2215ab11d1012a1dc8"
+      }
+    ]
+  },
+  {
+    "slug": "iberia-epidure-fc-face-moisturizer-50g",
+    "title": "Iberia Epidure FC 72H Face Moisturizer Gel Crème with Ceramides – 50 g",
+    "category": "Dryness & Dehydration",
+    "status": "active",
+    "variants": [
+      {
+        "price": 42000,
+        "stock": 34
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b324c5a15ab11d1012a1dce"
+      }
+    ]
+  },
+  {
+    "slug": "vts-adbpo-adapalene-benzoyl-peroxide-gel-15g",
+    "title": "VTS Adbpo Adapalene 0.1% & Benzoyl Peroxide 2.5% Gel – 15 g",
+    "category": "Acne & Breakouts",
+    "status": "active",
+    "variants": [
+      {
+        "price": 32500,
+        "stock": 34
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b322c499ff5d8910f9db5de"
+      }
+    ]
+  },
+  {
+    "slug": "cadila-melicon-skin-brightening-cream-30g",
+    "title": "Cadila Melicon Skin Brightening Cream with Kojic Acid Dipalmitate, Arbutin and Niacinamide – 30 g",
+    "category": "Pigmentation & Dark Spots",
+    "status": "active",
+    "variants": [
+      {
+        "price": 43900,
+        "stock": 34
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b322c4e9ff5d8910f9db5e8"
+      }
+    ]
+  },
+  {
+    "slug": "alniche-ocusera-under-eye-gel-15g",
+    "title": "Alniche Ocusera Under Eye Gel with Eyeseryl Peptide, Retinol and Vitamin K – 15 g",
+    "category": "Dark Circles",
+    "status": "active",
+    "variants": [
+      {
+        "price": 139900,
+        "stock": 34
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b322c4f9ff5d8910f9db5ec"
+      }
+    ]
+  },
+  {
+    "slug": "skin-image-aqua-shield-hard-water-shampoo-120ml",
+    "title": "Skin Image Aqua Shield Hard Water Shampoo – 120 ml",
+    "category": "Hair care",
+    "status": "active",
+    "variants": [
+      {
+        "price": 79900,
+        "stock": 34
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b322ef49ff5d8910f9db606"
+      }
+    ]
+  },
+  {
+    "slug": "zydus-faireye-advanced-dark-circle-care-15g",
+    "title": "Zydus Faireye Advanced Dark Circle Care – 15 g",
+    "category": "Dark Circles",
+    "status": "active",
+    "variants": [
+      {
+        "price": 99900,
+        "stock": 34
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b322ef19ff5d8910f9db5fa"
+      }
+    ]
+  },
+  {
+    "slug": "iberia-densyl-ad-anti-dandruff-shampoo-100ml",
+    "title": "Iberia DENSYL-AD Ketoconazole with Zinc Pyrithione Anti-Dandruff Shampoo – 100 ml",
+    "category": "Hair care",
+    "status": "active",
+    "variants": [
+      {
+        "price": 39000,
+        "stock": 34
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b322ef29ff5d8910f9db5fe"
+      }
+    ]
+  },
+  {
+    "slug": "klm-kenz-ketoconazole-dusting-powder-100g",
+    "title": "KLM Kenz Ketoconazole 2% Antifungal Dusting Powder – 100 g",
+    "category": "Antifungal Care",
+    "status": "active",
+    "variants": [
+      {
+        "price": 19688,
+        "stock": 34
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b3235669ff5d8910f9db60b"
+      }
+    ]
+  },
+  {
+    "slug": "dermakare-uvkare-max-gel-30ml",
+    "title": "Dermakare UVKARE MAX Multi Action Skin Lightening Gel – 30 ml",
+    "category": "Pigmentation & Dark Spots",
+    "status": "active",
+    "variants": [
+      {
+        "price": 175000,
+        "stock": 40
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b32082acf15c3334ded61fb"
+      }
+    ]
+  },
+  {
+    "slug": "mlle-tx-serum-30ml",
+    "title": "MLLE TX-Serum for Brightening and Uneven Skin Tone – 30 ml",
+    "category": "Pigmentation & Dark Spots",
+    "status": "active",
+    "variants": [
+      {
+        "price": 77900,
+        "stock": 50
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b320898cf15c3334ded6202"
+      }
+    ]
+  },
+  {
+    "slug": "hyafab-low-molecular-hyaluronic-acid-30ml",
+    "title": "Hyafab Low Molecular Hyaluronic Acid Solution – 30 ml",
+    "category": "Dryness & Dehydration",
+    "status": "active",
+    "variants": [
+      {
+        "price": 123000,
+        "stock": 30
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b320d17cf15c3334ded620c"
+      }
+    ]
+  },
+  {
+    "slug": "newscience-exorich-advance-hair-serum-60ml",
+    "title": "Newscience EXORICH Advance Hair Serum with Exosome Capilia Longa – 60 ml",
+    "category": "Hair care",
+    "status": "active",
+    "variants": [
+      {
+        "price": 205000,
+        "stock": 50
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b3207adcf15c3334ded61f6"
+      }
+    ]
+  },
+  {
+    "slug": "zydus-danclear-shampoo-90ml",
+    "title": "Zydus Danclear Ketoconazole and Zinc Pyrithione Shampoo – 90 ml",
+    "category": "Hair care",
+    "status": "active",
+    "variants": [
+      {
+        "price": 30000,
+        "stock": 30
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b30fa3af6c76f974f80b723"
+      }
+    ]
+  },
+  {
+    "slug": "iberia-acnecross-pore-refining-serum-30ml",
+    "title": "Iberia ACNECROSS Pore Refining Serum with 2% Salicylic Acid – 30 ml",
+    "category": "Skin serums",
+    "status": "active",
+    "variants": [
+      {
+        "price": 74000,
+        "stock": 40
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b30fb8af6c76f974f80b729"
+      }
+    ]
+  },
+  {
+    "slug": "cicatrix-scar-reducing-cream-15ml",
+    "title": "Cicatrix Scar Reducing Cream – 15 ml",
+    "category": "Scars & Marks",
+    "status": "active",
+    "variants": [
+      {
+        "price": 239000,
+        "stock": 30
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b30f91df6c76f974f80b71d"
+      }
+    ]
+  },
+  {
+    "slug": "fixglow-skin-brightening-cream-30g",
+    "title": "FIXGLOW Skin Brightening Cream with Arbutin and Kojic Acid – 30g",
+    "category": "Glow",
+    "status": "active",
+    "variants": [
+      {
+        "price": 36000,
+        "stock": 20
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b30fcc120c561b21b8691c9"
+      }
+    ]
+  },
+  {
+    "slug": "zydus-membio-intense-moisturizer-cream-100g",
+    "title": "Zydus MemBio Intense Moisturizer Cream with Ceramide Complex, Salicylic Acid 2% & Niacinamide 4% – 100g",
+    "category": "Moisturizers",
+    "status": "active",
+    "variants": [
+      {
+        "price": 56000,
+        "stock": 28
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b30e80f00d4996bdb7506c3"
+      }
+    ]
+  },
+  {
+    "slug": "solvera-daily-skincare-combo-oil-controlling-foaming-facewash-60-ml-aquagel-sunscreen-spf-50-50-ml",
+    "title": "Solvera Daily Skincare Combo – Oil Controlling Foaming Facewash (60 ml) + Aquagel Sunscreen SPF 50 (50 ml)",
+    "category": "Facewash",
+    "status": "active",
+    "variants": [
+      {
+        "price": 124900,
+        "stock": 20
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b2bc021be43597ff6886cdd"
+      }
+    ]
+  },
+  {
+    "slug": "solvera-oil-controlling-foaming-facewash-with-salicylic-acid-glycolic-acid-tea-tree-oil-60-ml",
+    "title": "Solvera Oil Controlling Foaming Facewash with Salicylic Acid, Glycolic Acid & Tea Tree Oil – 60 ml",
+    "category": "Facewash",
+    "status": "active",
+    "variants": [
+      {
+        "price": 45900,
+        "stock": 64
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b2bbc9ebe43597ff6886cc8"
+      }
+    ]
+  },
+  {
+    "slug": "biosil-collagen-generator-ch-osa-30-vegetarian-capsules",
+    "title": "Biosil Collagen Generator ch-OSA® – 30 Vegetarian Capsules",
+    "category": "Collagen",
+    "status": "active",
+    "variants": [
+      {
+        "price": 175000,
+        "stock": 30
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b2bbf3ebe43597ff6886cd5"
+      }
+    ]
+  },
+  {
+    "slug": "solvera-sunscreen-aquagel-spf-50-pack-of-2-100-ml",
+    "title": "Solvera Sunscreen Aquagel SPF 50 – Pack of 2 (100 ml)",
+    "category": "Sun Protection",
+    "status": "active",
+    "variants": [
+      {
+        "price": 143900,
+        "stock": 39
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b2bc170be43597ff6886ce2"
+      }
+    ]
+  },
+  {
+    "slug": "solvera-sunscreen-aquagel-spf-50-50-ml",
+    "title": "Solvera Sunscreen Aquagel SPF 50 – 50 ml",
+    "category": "Sun Protection",
+    "status": "active",
+    "variants": [
+      {
+        "price": 75000,
+        "stock": 4
+      }
+    ],
+    "images": [
+      {
+        "src": "https://solveraderma.com/media/6b2bbdf7be43597ff6886cd3"
+      }
+    ]
+  }
+]

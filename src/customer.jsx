@@ -44,12 +44,13 @@ export function SignOut(){
   if(!user)return <Navigate to="/" replace/>;
   return <div className="auth-shell auth-experience signout-experience"><div className="auth-art"><div><h2>See you again soon.</h2><p>Your skincare favourites will be waiting.</p></div></div><section className="auth panel signout-panel"><div className="auth-content"><div className="auth-wordmark"><BrandLogo/></div><div className="auth-symbol"><LogOut size={28}/></div><header className="auth-intro"><h1>Sign out of your account?</h1><p>Your saved products and order history will be here when you return.</p></header><Message error={error}/><button className="auth-submit" disabled={busy} onClick={async()=>{setBusy(true);try{await logout();navigate('/',{replace:true});}catch(e){setError(e.message);setBusy(false);}}}>{busy?'Signing out…':'Yes, sign out'}</button><Link className="button outline" to="/account">Stay signed in</Link><Link className="auth-continue" to="/">Continue shopping <ArrowRight size={15}/></Link></div></section></div>;
 }
+function SkinStudioAfterLogin(){useEffect(()=>{window.location.replace('/skin-studio/');},[]);return <p>Opening Skin Studio…</p>;}
 export function Auth({register=false}){
   const {hydrate,user,config,ready}=useStore(),location=useLocation(),navigate=useNavigate();
   const [mode,setMode]=useState(register?'register':'login'),[emailMode,setEmailMode]=useState(register?'register':'login'),[codeStep,setCodeStep]=useState(false),[email,setEmail]=useState(''),[phone,setPhone]=useState('+91'),[message,setMessage]=useState({}),[busy,setBusy]=useState(false);
   const [authCode,setAuthCode]=useState(''),smsOtp=useSmsOtp(setAuthCode);
   const params=new URLSearchParams(location.search);
-  const from=params.get('next')==='checkout'?'/checkout':location.state?.from;
+  const from=params.get('next')==='skin-studio'?'/skin-studio/':params.get('next')==='checkout'?'/checkout':location.state?.from;
   const destination=typeof from==='string'&&/^\/(?!\/)[^\\]*$/.test(from)?from:'/account';
   const googleResult=params.get('google');
   const googleError=googleResult==='connect'?'This email already has an account. Sign in normally, then connect Google in My details.':googleResult==='cancelled'?'Google sign-in was cancelled.':googleResult==='failed'?'Google sign-in could not be completed. Please try again.':'';
@@ -66,11 +67,11 @@ export function Auth({register=false}){
     try{
       if(mode==='phone'){
         if(!codeStep){setAuthCode('');smsOtp.start();const result=await request('/auth/phone/start','POST',{...input,phone});setCodeStep(true);setMessage({note:result.demoCode?'Development code: '+result.demoCode:'Enter the SMS code sent to your phone.'});}
-        else{smsOtp.stop();const profile=await request('/auth/phone/verify','POST',{...input,phone});await hydrate(profile,true);navigate(destination,{replace:true});}
+        else{smsOtp.stop();const profile=await request('/auth/phone/verify','POST',{...input,phone});await hydrate(profile,true);if(destination==='/skin-studio/')window.location.replace(destination);else navigate(destination,{replace:true});}
       }else if(mode==='login'||(mode==='register'&&codeStep)){
         const profile=await request(mode==='login'?'/auth/login':'/auth/verify','POST',{...input,email});
         await hydrate(profile,true);
-        navigate(destination,{replace:true});
+        if(destination==='/skin-studio/')window.location.replace(destination);else navigate(destination,{replace:true});
       }else if(mode==='reset'&&codeStep){
         await request('/auth/reset/confirm','POST',{...input,email});
         choose('login');setMessage({note:'Password updated. Sign in with your new password.'});
@@ -82,7 +83,7 @@ export function Auth({register=false}){
     finally{setBusy(false);}
   }
   if(!ready)return <p>Loading account…</p>;
-  if(user&&!busy)return <Navigate to={destination} replace/>;
+  if(user&&!busy)return destination==='/skin-studio/'?<SkinStudioAfterLogin/>:<Navigate to={destination} replace/>;
   const title=mode==='reset'?'Reset password':codeStep?'Verify your account':emailMode==='register'?'Create your account':'Welcome back';
   return <div className="auth-shell auth-experience">
     <div className="auth-art"><div><h2>Your skincare ritual starts here.</h2><p>Discover, shop and manage your favourites.</p></div></div>

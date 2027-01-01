@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 import {consultationRoutes,reconcileConsultations} from './consultations.js';
 import {analyticsRoutes} from './analytics.js';
 import {reviewRoutes} from './reviews.js';
-import { accounts } from './accounts.js';
+import { accounts, current, signed } from './accounts.js';
+import { skinStudioRoutes } from './skin-studio/routes.mjs';
 import {metaRoutes,startMetaSync} from './meta-catalog.js';
 import { catalog } from './catalog.js';
 import { orderRoutes,reconcile,stripeWebhook } from './orders.js';
@@ -35,6 +36,7 @@ app.use('/api',(req,res,next)=>{
 });
 app.use(express.json({limit:'700kb'}));
 accounts(app);catalog(app);orderRoutes(app);reviewRoutes(app);metaRoutes(app);analyticsRoutes(app);consultationRoutes(app);
+skinStudioRoutes(app,{current,signed});
 app.get('/api/health',(req,res)=>res.json({ok:true}));
 app.use('/api',(req,res)=>res.status(404).json({error:'Endpoint not found.'}));
 

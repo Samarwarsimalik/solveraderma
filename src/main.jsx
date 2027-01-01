@@ -3,7 +3,7 @@ import {developerName,whatsappUrl} from '../shared/branding.js';
 import React,{lazy,Suspense,useEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {BrowserRouter,Link,NavLink,Navigate,Route,Routes,useLocation,useNavigate} from 'react-router-dom';
-import {Wallet,Heart,ShoppingBag,UserRound,Search,Headphones,Camera,Users,Play,Mail,MessageCircle,Menu,X,ChevronDown,Phone,MapPin,Send} from 'lucide-react';
+import {Wallet,Heart,ShoppingBag,UserRound,Search,Headphones,ScanFace,Users,Play,Mail,MessageCircle,Menu,X,ChevronDown,Phone,MapPin,Send} from 'lucide-react';
 import {Store,useStore} from './state';
 import {CartDrawer} from './cart-drawer';
 import {Detail,Home,HomeConnection,Shop,TaxonomyPage,SkinConcernPage} from './shop';
@@ -142,6 +142,14 @@ function Layout(){
       <div><h3>Customer care</h3><Link to="/consultation">Doctor Consultation</Link><Link to="/help">Contact</Link><Link to="/faq">FAQs</Link><Link to="/account/orders">Track an order</Link><Link to="/shipping">Shipping</Link><Link to="/returns">Returns</Link></div>
       <div><h3>Information</h3><Link to="/terms">Terms & conditions</Link><Link to="/privacy">Privacy policy</Link><Link to="/account/notifications">Email preferences</Link></div>
     </div><div className="wrap footer-bottom"><span>© {new Date().getFullYear()} SolveraDerma</span><a className="developer-credit" href={whatsappUrl} target="_blank" rel="noreferrer">Developed by {developerName}</a></div></footer>}
+    {!admin&&<a
+      href="/skin-studio/"
+      className={'skin-studio-float'+(social.whatsapp?' has-whatsapp':'')}
+      title="Scan Your Skin — Skin Studio"
+      aria-label="Open Skin Studio face scan"
+    >
+      <ScanFace size={29} strokeWidth={1.7} aria-hidden="true"/>
+    </a>}
     {social.whatsapp&&!admin&&<a className="whatsapp-float" href={'https://wa.me/'+social.whatsapp.replace(/\D/g,'')+'?text='+encodeURIComponent('Hello SolveraDerma, I need assistance.')} target="_blank" rel="noreferrer" aria-label="Chat on WhatsApp"><WhatsAppIcon size={26}/></a>}
   </>;
 }
