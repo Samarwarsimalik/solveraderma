@@ -1,9 +1,9 @@
 import {scanBurst,scanFrame,loadDetector,combineViews} from './scan.js';
 import {downloadSkinReport,reportDetails} from './report.js';
 const $=id=>document.getElementById(id),video=$('video'),camera=$('camera');
-const screens=['home','scanScreen','questionScreen','results'];
+const screens=['home','scanScreen','scanReady','questionScreen','results'];
 let mode='quiz',views={},scan=null,lastResult=null,stream=null,busy=false,ready=false,checking=false,session=0,request=0,timer=null,photoUrl=null;
-const labels={shine:'Visible shine',textureContrast:'Visible texture',localDarkContrast:'Dark-looking areas'};
+const labels={shine:'Visible shine',textureContrast:'Visible texture',localDarkContrast:'Dark-looking areas',brightnessVariation:'Uneven-looking tone'};
 const goalNames={shine:'Excess shine',hydration:'Dryness',spots:'Pigmentation / dark spots',texture:'Rough texture',pores:'Visible pores',lines:'Fine lines',breakouts:'Acne-prone / breakouts',tanning:'Tanning',basic:'Daily care'};
 const typeNames={oily:'Oily',dry:'Dry',combination:'Mixed',normal:'Normal',sensitive:'Sensitive',unsure:'Not sure'};
 const viewNames=['front','left','right'],viewLabels={front:'Front',left:'Left',right:'Right'},viewDirections={front:'Look straight at the camera.',left:'Turn your head slightly to your left. Keep both eyes and most of your face visible.',right:'Turn your head slightly to your right. Keep both eyes and most of your face visible.'};
@@ -15,12 +15,11 @@ function status(message){$('status').textContent=message;const visible=!!stream|
 function controls(){viewUI();const liveCamera=!!globalThis.navigator?.mediaDevices?.getUserMedia;const consent=$('consent').checked&&!!$('scanSafety').value;$('start').hidden=!!stream||!liveCamera;$('mobileCameraLabel').hidden=liveCamera;$('mobileCamera').disabled=busy||!!stream||!consent;$('lanCameraNote').hidden=liveCamera;$('start').disabled=busy||!consent;$('capture').hidden=!stream;$('capture').disabled=busy||checking||!ready||!stream;$('upload').disabled=busy||!!stream||!consent;$('stop').hidden=!stream&&!busy;$('stop').textContent=stream?'Turn off camera':'Cancel scan';camera.classList.toggle('ready',ready&&!busy);camera.classList.toggle('scanning',busy&&(!!stream||!!photoUrl));}
 function clearPhoto(){if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl=null;$('photo').removeAttribute('src');$('photo').hidden=true;}
 function stopCamera(){session++;if(timer)clearTimeout(timer);timer=null;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;video.hidden=true;$('live').hidden=true;clearPhoto();$('empty').hidden=false;$('cameraInstruction').hidden=true;busy=false;ready=false;checking=false;$('scanProgress').hidden=true;controls();}
-function reset(){views={};stopCamera();request++;scan=null;lastResult=null;$('scanSafety').value='';$('retryRoutine').hidden=true;$('consent').checked=false;$('preferences').reset();$('scanReport').hidden=true;$('recommend').disabled=false;$('formStatus').textContent='';status('Select your skin safety preference and agree to scan.');controls();}
+function reset(){views={};stopCamera();request++;scan=null;lastResult=null;$('evidenceGrid').replaceChildren();$('scanSafety').value='';$('retryRoutine').hidden=true;$('consent').checked=false;$('preferences').reset();$('recommend').disabled=false;$('formStatus').textContent='';status('Select your skin safety preference and agree to scan.');controls();}
 function selectMode(choice){reset();mode=choice;if(choice==='quiz'){showQuestions();}else show('scanScreen');}
 $('chooseQuiz').onclick=()=>selectMode('quiz');$('chooseScan').onclick=()=>selectMode('scan');
 $('scanBack').onclick=()=>{reset();show('home');};
-$('questionBack').onclick=()=>{request++;$('recommend').disabled=false;if(mode==='scan'){views={};stopCamera();scan=null;show('scanScreen');status(viewDirections.front);}else{reset();show('home');}};
-$('retake').onclick=()=>{request++;$('recommend').disabled=false;views={};stopCamera();scan=null;$('preferences').reset();show('scanScreen');status(viewDirections.front);};
+$('questionBack').onclick=()=>{reset();show('home');};
 $('restart').onclick=()=>{reset();show('home');};
 function scanInputsChanged(){request++;views={};scan=null;$('retryRoutine').hidden=true;if(stream||busy)stopCamera();status($('consent').checked&&$('scanSafety').value?viewDirections.front:'Select your skin safety preference and agree to scan.');controls();}
 $('consent').onchange=scanInputsChanged;$('scanSafety').onchange=scanInputsChanged;
@@ -43,18 +42,7 @@ $('start').onclick=async()=>{
 };
 $('stop').onclick=()=>{request++;stopCamera();status('Capture paused. You can resume with '+viewLabels[activeView()].toLowerCase()+' view.');};
 function progress(n,total){$('scanProgress').hidden=false;$('progressFill').style.width=(n/total*100)+'%';status('Checking skin appearance · '+n+' of '+total+' frames');}
-function showQuestions(){
- $('questionTitle').textContent=mode==='scan'?'Complete your skin assessment.':'Tell us about your skin.';
- $('questionSubtitle').textContent=mode==='scan'?'All three views are captured. Select your skin type and the concerns you notice, then submit.':'Choose the options that feel right for you.';
- $('scanReport').hidden=!scan;
- $('appearance').replaceChildren();
- if(scan){for(const [key,label] of Object.entries(labels)){const value=scan[key]||'unavailable';const item=el('div');item.append(el('span',label),el('strong',value.charAt(0).toUpperCase()+value.slice(1)));$('appearance').append(item);}
-  const safety=$('scanSafety').value;
-  $('preferences').querySelector('input[name="sensitive"][value="'+(safety!=='no')+'"]').checked=true;
-  $('preferences').querySelector('input[name="irritated"][value="'+(safety==='irritated')+'"]').checked=true;
- }
- show('questionScreen');
-}
+function showQuestions(){show('questionScreen');}
 $('capture').onclick=async()=>{
  if(!stream||checking||busy||!ready)return;
  const token=session;clearTimeout(timer);busy=true;ready=false;controls();progress(0,3);
@@ -70,23 +58,34 @@ async function handlePhoto(event){
  const input=event?.target||$('upload');const file=input.files[0];input.value='';if(!file||!$('consent').checked||!$('scanSafety').value)return;
  if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>12*1024*1024){status('Choose a JPEG, PNG or WebP under 12 MB.');return;}
  const token=++session;busy=true;ready=false;photoUrl=URL.createObjectURL(file);const photo=$('photo');photo.src=photoUrl;photo.hidden=false;$('empty').hidden=true;controls();progress(0,1);status('Checking your photo…');
- try{await photo.decode();if(photo.naturalWidth*photo.naturalHeight>40000000)throw Error('Choose a smaller photo.');const result=await scanFrame(photo,{view:activeView()});if(token!==session)return;if(result.error)throw Error(result.error);progress(1,1);await finishScan({...result,sampleCount:1});}
+ try{await photo.decode();if(photo.naturalWidth*photo.naturalHeight>40000000)throw Error('Choose a smaller photo.');const result=await scanFrame(photo,{view:activeView(),captureEvidence:true});if(token!==session)return;if(result.error)throw Error(result.error);progress(1,1);await finishScan({...result,sampleCount:1});}
  catch(e){if(token===session){clearPhoto();$('empty').hidden=false;status(e.message+' Try another photo.');}}
  finally{if(token===session){busy=false;controls();$('scanProgress').hidden=true;}}
 }
 $('upload').onchange=handlePhoto;$('mobileCamera').onchange=handlePhoto;
-// Keep captures on-device; only categorical observations are retained.
+// Keep cropped samples in memory on-device; send only categorical observations.
 async function finishScan(result){
  const v=activeView();views[v]=result;
  clearPhoto();ready=false;
  if(viewNames.every(name=>views[name])){
-  scan=combineViews(views);stopCamera();showQuestions();
+  scan=combineViews(views);stopCamera();$('scanSubmitStatus').textContent='';$('submitScan').disabled=false;show('scanReady');
  }else{
   $('empty').hidden=!!stream;
   status(viewLabels[v]+' captured. '+viewDirections[activeView()]);
   controls();
  }
 }
+$('scanReadyBack').onclick=()=>{request++;views={};scan=null;stopCamera();status(viewDirections.front);show('scanScreen');};
+$('submitScan').onclick=async()=>{
+ if(!scan||!scan.views)return;
+ const token=++request,safety=$('scanSafety').value;
+ $('submitScan').disabled=true;$('scanSubmitStatus').textContent='Analyzing your photo observations and matching products…';
+ try{
+  const result=await fetchRoutine({skinType:'unsure',goal:'basic',sensitive:safety!=='no',irritated:safety==='irritated',scan,autoScan:true});
+  if(token===request)renderResults(result);
+ }catch(e){if(token===request)$('scanSubmitStatus').textContent='Unable to generate the report. '+e.message;}
+ finally{if(token===request)$('submitScan').disabled=false;}
+};
 $('retryRoutine').onclick=()=>{views={};scan=null;stopCamera();status(viewDirections.front);controls();};
 async function fetchRoutine(input){
  const endpoint=$('recommendEndpoint')?.content||'/api/v1/recommend';
@@ -103,15 +102,34 @@ function productCard(product,optional){
  const step=product.category==='Sun protection'?'Sun protection':product.category==='Cleanser'?'Cleanse':product.category==='Serum'?'Targeted care':'Moisturize';
  detail.append(el('div',step+(optional?' · Optional, label-guided':''),'product-step'),el('h3',product.name));
  if(product.price!==null&&product.price!==undefined)detail.append(el('div','₹'+Number(product.price).toLocaleString('en-IN'),'product-price'));
+ if(product.reason)detail.append(el('p',product.reason,'product-note'));
  if(optional)detail.append(el('p','Follow the label; introduce one active product at a time.','product-note'));
  if(product.url&&(product.storeListed||product.reviewed)){try{const url=new URL(product.url);if(url.protocol==='https:'){const link=el('a','View product ↗','product-link');link.href=url.href;link.target='_blank';link.rel='noopener noreferrer';detail.append(link);}}catch{}}
  card.append(imageWrap,detail);return card;
 }
 function renderResults(result){
  lastResult=result;const profile=reportDetails(result);
+ $('reportTypeLabel').textContent=result.autoScan?'SKIN TYPE':'REPORTED SKIN TYPE';
+ $('reportConcernsLabel').textContent=result.autoScan?'VISIBLE APPEARANCE CUES':'REPORTED CONCERNS';
+ const assessment=result.appearance;$('analysisPanel').hidden=!assessment;
+ $('findings').replaceChildren();$('notAssessable').replaceChildren();$('evidenceGrid').replaceChildren();
+ if(assessment){
+  for(const f of assessment.findings){
+   const card=el('article',undefined,'finding');const header=el('div',undefined,'finding-head');
+   header.append(el('strong',f.label),el('span',f.observed,'reading '+f.level));
+   card.append(header,el('p',f.reason),el('small',f.limitation));$('findings').append(card);
+  }
+  for(const item of assessment.notAssessable){
+   const box=el('div',undefined,'analysis-limit');box.append(el('strong',item.label),el('p',item.reason));$('notAssessable').append(box);
+  }
+ }
+ const evidence=result.autoScan?Object.values(views).flatMap(v=>v.evidence||[]):[];
+ $('evidencePanel').hidden=!assessment;$('evidenceEmpty').hidden=!!evidence.length;
+ for(const e of evidence){const card=el('article',undefined,'evidence-item'),img=el('img');img.src=e.src;img.alt=e.title+' sampled region, '+e.view+' view';card.append(img,el('strong',e.title),el('p',(viewLabels[e.view]||e.view)+' · '+e.region+' · '+e.level));$('evidenceGrid').append(card);}
+
  $('reportName').textContent=profile.name;$('reportEmail').textContent=profile.email;$('reportDate').textContent=profile.date;$('reportType').textContent=profile.skinType;$('reportConcerns').textContent=profile.concerns.join(', ');$('personalSummary').textContent=profile.summary;
  $('individualViews').replaceChildren();for(const [v,items] of Object.entries(result.observations?.views||{})){const box=el('div',undefined,'view-result');box.append(el('strong',viewLabels[v]+' view'));for(const [key,label] of Object.entries(labels))box.append(el('p',label+': '+(items[key]||'unavailable')));$('individualViews').append(box);}
- $('resultMeta').textContent=result.autoScan?(goalNames[result.concerns[0]]+' · Photo-assisted basic skincare'):(typeNames[result.skinType]+' skin · '+goalNames[result.concerns[0]]+(mode==='scan'?' · Photo-assisted':''));
+ $('resultMeta').textContent=result.autoScan?('Automatic photo assessment · Three face views'):(typeNames[result.skinType]+' skin · '+goalNames[result.concerns[0]]+(mode==='scan'?' · Photo-assisted':''));
 
  $('photoSummary').hidden=!result.observations;
  $('resultAppearance').replaceChildren();
@@ -139,12 +157,11 @@ function renderResults(result){
  show('results');
 }
 $('preferences').onsubmit=async e=>{
- e.preventDefault();const token=++request,data=new FormData(e.target);$('recommend').disabled=true;$('formStatus').textContent='Finding products for your routine…';
- if(mode==='scan'&&!scan){$('formStatus').textContent='Complete your scan first.';$('recommend').disabled=false;return;}
- try{const concerns=data.getAll('concerns');const skinType=data.get('skinType');const input={skinType,goal:concerns[0]||'basic',concerns:concerns.slice(1),sensitive:skinType==='sensitive'||data.get('sensitive')==='true'||(mode==='scan'&&$('scanSafety').value!=='no'),irritated:data.get('irritated')==='true'||(mode==='scan'&&$('scanSafety').value==='irritated'),scan:mode==='scan'?scan:null};
+ e.preventDefault();if(mode!=='quiz')return;const token=++request,data=new FormData(e.target);$('recommend').disabled=true;$('formStatus').textContent='Finding products for your routine…';
+ try{const concerns=data.getAll('concerns');const skinType=data.get('skinType');const input={skinType,goal:concerns[0]||'basic',concerns:concerns.slice(1),sensitive:skinType==='sensitive'||data.get('sensitive')==='true',irritated:data.get('irritated')==='true',scan:null};
  const result=await fetchRoutine(input);if(token!==request)return;renderResults(result);
  }catch(e){if(token===request)$('formStatus').textContent='Unable to build your routine. '+e.message;}
  finally{if(token===request)$('recommend').disabled=false;}
 };
-$('downloadReport').onclick=()=>{if(lastResult)try{downloadSkinReport(lastResult);}catch(e){alert('Could not download the report. '+e.message);}};
+$('downloadReport').onclick=async()=>{if(!lastResult)return;const btn=$('downloadReport'),result=lastResult,evidence=result.autoScan?Object.values(views).flatMap(v=>v.evidence||[]):[];btn.disabled=true;try{await downloadSkinReport(result,evidence);}catch(e){alert('Could not download the report. '+e.message);}finally{btn.disabled=false;}};
 window.addEventListener('pagehide',stopCamera);controls();

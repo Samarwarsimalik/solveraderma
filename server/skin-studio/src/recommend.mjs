@@ -20,13 +20,39 @@ export function validateScan(scan){
   if('learned'in scan&&(!checkKeys(scan.learned,learnedLabels)||learnedLabels.some(k=>!['likely-visible','not-prominent','uncertain'].includes(scan.learned[k]))))throw Error('Invalid learned observations');
 }
 
+// Describes measured appearance cues, never medical conditions.
+export function appearanceAssessment(scan){
+ if(!scan)return null;
+ const definitions=[
+  ['localDarkContrast','Dark or spot-like contrast','Local differences between darker and surrounding pixels','Dark marks, shadows and makeup can produce the same pattern. This does not confirm acne, pimples or pigmentation.'],
+  ['textureContrast','Visible surface texture','Small changes in brightness between neighboring pixels','This can reflect pores, surface detail, lighting or blur, not confirmed raised pimples.'],
+  ['brightnessVariation','Uneven-looking tone','Brightness differences between sampled forehead and cheek areas','Uneven lighting and natural skin variation can affect this cue; tanning and pigmentation cannot be confirmed.'],
+  ['shine','Visible shine','Bright reflections in sampled skin areas','Reflections do not establish oiliness, dryness or hydration.']
+ ];
+ const findings=definitions.map(([key,label,basis,limitation])=>{
+  const level=scan[key]||'unavailable',views=Object.entries(scan.views||{}).filter(([,v])=>levels.has(v[key])).map(([view,v])=>({view,level:v[key]}));
+  const observed=level==='high'?'More noticeable':level==='moderate'?'Moderately noticeable':level==='low'?'Less noticeable':'Not available';
+  const viewText=views.length?' View readings: '+views.map(v=>v.view+' — '+v.level).join(', ')+'.':'';
+  return {key,label,level,observed,reason:basis+(level==='unavailable'?' could not be measured.': ' gave a '+level+' combined appearance reading.')+viewText,limitation,views};
+ });
+ const prominent=findings.filter(f=>['high','moderate'].includes(f.level));
+ return {findings,summary:prominent.length?'The photo check found more visible appearance cues for '+prominent.map(f=>f.label.toLowerCase()).join(', ')+'. These are optical observations, not diagnoses.':'No strong appearance cue stood out in the sampled areas. This does not rule out a skin condition.',
+ notAssessable:[
+  {label:'Acne / pimples',reason:'Spot-like contrast and visible texture are not enough to identify acne or an individual pimple reliably.'},
+  {label:'Tanning / pigmentation',reason:'Differences in image brightness cannot establish the cause of darker-looking skin areas.'},
+  {label:'Dry, oily, mixed, sensitive or normal skin',reason:'Skin hydration, oil production and sensitivity require information beyond a photo; the scanner does not assign a skin type.'}
+ ]};
+}
 export function recommend(input,products){
  if(!checkKeys(input,['skinType','sensitive','goal','scan','concerns','irritated','avoidIngredients','budget','preview','autoScan']))throw Error('Unexpected request fields');
  const {skinType,sensitive:reportedSensitive,goal,scan=null,concerns=[],irritated=false,avoidIngredients=[],budget=null,preview=false,autoScan=false}=input;
  if(!types.has(skinType)||typeof reportedSensitive!=='boolean'||!goals.has(goal)||!Array.isArray(concerns)||concerns.length>8||concerns.some(c=>!goals.has(c))||typeof irritated!=='boolean'||typeof preview!=='boolean'||typeof autoScan!=='boolean'||(autoScan&&(!scan||skinType!=='unsure'))||!Array.isArray(avoidIngredients)||avoidIngredients.length>20||avoidIngredients.some(x=>typeof x!=='string'||!x.trim()||x.length>100)||(budget!==null&&(!Number.isFinite(budget)||budget<0||budget>1000000)))throw Error('Invalid skin preferences');
  const sensitive=reportedSensitive||skinType==='sensitive';
  validateScan(scan);
- const selected=autoScan?[scan.shine==='high'?'shine':scan.localDarkContrast==='high'?'spots':scan.textureContrast==='high'?'texture':'basic']:[...new Set([goal,...concerns])];
+ const appearance=appearanceAssessment(scan);
+ const photoGoals=[];
+ if(scan){if(['high','moderate'].includes(scan.shine))photoGoals.push('shine');if(['high','moderate'].includes(scan.localDarkContrast)||['high','moderate'].includes(scan.brightnessVariation))photoGoals.push('spots');if(['high','moderate'].includes(scan.textureContrast))photoGoals.push('texture');}
+ const selected=autoScan?(photoGoals.length?photoGoals:['basic']):[...new Set([goal,...concerns])];
  const cues=[];
  if(scan?.shine==='high')cues.push({concern:'shine',label:'Visible reflections',confirmed:!autoScan&&selected.includes('shine')});
  if(scan?.textureContrast==='high')cues.push({concern:'texture',label:'Texture contrast',confirmed:!autoScan&&selected.includes('texture')});
@@ -37,9 +63,9 @@ export function recommend(input,products){
   const matched=selected.filter(c=>p.tags.includes(c));
   const evidence=[];
   let score=0;
-  if(p.tags.includes(skinType)){score+=5;evidence.push('Matches your reported skin type');}
+  if(!autoScan&&p.tags.includes(skinType)){score+=5;evidence.push('Matches your reported skin type');}
   if(p.tags.includes('all')){score+=2;evidence.push('General daily care');}
-  for(const c of matched){score+=c===selected[0]?4:2;evidence.push('Matches your '+goalLabel[c]+' goal');}
+  for(const c of matched){score+=c===selected[0]?4:2;evidence.push(autoScan?'General cosmetic care linked to '+goalLabel[c]+' appearance cue':'Matches your '+goalLabel[c]+' goal');}
   for(const cue of cues)if(cue.confirmed&&p.tags.includes(cue.concern)){score+=1;evidence.push('Confirmed concern aligns with camera cue');}
   if(score>0&&/^solvera\b/i.test(p.name)&&['Cleanser','Sun protection'].includes(p.category)){score+=3;evidence.push('Solvera brand preference');}
   return {score,evidence};
@@ -60,7 +86,7 @@ export function recommend(input,products){
  if(selected.includes('breakouts'))guidance.push('Breakouts are self-reported. Persistent or painful concerns should be assessed by a qualified professional.');
  if(selected.includes('spots')||selected.includes('lines'))guidance.push('Camera contrast cannot establish the cause of marks or lines.');
  if(selected.includes('hydration'))guidance.push('Hydration preference comes from your answers, not a camera measurement.');
- if(cues.some(c=>!c.confirmed))guidance.push('Unconfirmed camera cues do not influence product ranking.');
+ if(autoScan)guidance.push('Photo cues only prioritize conservative cosmetic categories; no exfoliating or targeted serum products are selected from an image alone.');else if(cues.some(c=>!c.confirmed))guidance.push('Unconfirmed camera cues do not influence product ranking.');
  if(gaps.length&&!irritated)guidance.push('No suitable match for: '+gaps.join(', ')+'.');
  if(avoidIngredients.length)guidance.push('Ingredient exclusions require a reviewed full ingredient list. Check the current label; matching cannot guarantee allergy safety.');
  const chosen=new Set(routine.map(p=>p.id));
@@ -86,5 +112,5 @@ export function recommend(input,products){
   else if(avoidIngredients.length||budget!==null)matchExplanation={code:'preferences',title:'No product meets your preferences',reason:'The available matching products did not pass all of your ingredient, budget and routine matching requirements. We will not substitute an unverified product.',next:'Review your preferences or consult a qualified dermatologist for individual guidance.'};
   else matchExplanation={code:'no-match',title:'No suitable product match',reason:autoScan?'The available products did not meet the conservative photo-based matching rules. A selfie cannot confirm a skin condition, so the app does not select stronger products from appearance alone.':'The available products did not match your selected skin type, concern and catalog matching requirements.',next:'Consult a qualified dermatologist for individual skincare guidance.'};
  }
- return {version:'10.0',matchExplanation,catalogOptions,catalogSchedule,mode:scan?'camera-assisted':'questionnaire-only',skinType,concerns:selected,observations:scan,autoScan,cues,routine,alternatives,gaps,schedule:{am,pm,optional},totalPrice:routine.length&&routine.every(p=>p.price!==null)?routine.reduce((s,p)=>s+p.price,0):null,guidance,notice:'Cosmetic guidance, not diagnosis. Follow the product label and clinician guidance. Camera cues are experimental appearance observations, not validated skin-condition measurements.',preview,paused:irritated};
+ return {version:'11.0',appearance,matchExplanation,catalogOptions,catalogSchedule,mode:scan?'camera-assisted':'questionnaire-only',skinType,concerns:selected,observations:scan,autoScan,cues,routine,alternatives,gaps,schedule:{am,pm,optional},totalPrice:routine.length&&routine.every(p=>p.price!==null)?routine.reduce((s,p)=>s+p.price,0):null,guidance,notice:'Cosmetic guidance, not diagnosis. Follow the product label and clinician guidance. Camera cues are experimental appearance observations, not validated skin-condition measurements.',preview,paused:irritated};
 }

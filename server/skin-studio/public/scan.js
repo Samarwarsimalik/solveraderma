@@ -122,7 +122,37 @@ async function learnedAppearance(canvas,landmarks){
     return Object.fromEntries(LABELS.map((k,i)=>[k,vals[i]>=.7?'likely-visible':vals[i]<=.3?'not-prominent':'uncertain']));
   }catch{return null;}finally{x.dispose();if(y)tf.dispose(y);crop.width=crop.height=0;}
 }
-export async function scanFrame(video,{includeLearned=true,view="front"}={}){
+// Capture the actual sampled region with the strongest local contrast or texture.
+// Crop-only previews do not locate or classify skin lesions and never go to the API.
+export function sampleEvidence(canvas,image,marks,view){
+ const {width:w,height:h,data}=image,{left,right}=faceBounds(marks),fw=(right-left)*w;
+ const radius=Math.max(4,Math.round(fw*.035)),patches=[];
+ for(const region of regions)for(const id of region.ids){
+  const point=marks[id];if(!point)continue;
+  const cx=Math.round(point.x*w),cy=Math.round(point.y*h),lumVals=[],grad=[];
+  for(let y=Math.max(1,cy-radius);y<Math.min(h-1,cy+radius);y++)for(let x=Math.max(1,cx-radius);x<Math.min(w-1,cx+radius);x++){
+   if((x-cx)**2+(y-cy)**2>radius**2)continue;
+   const j=(y*w+x)*4,v=lum(data,j);lumVals.push(v);grad.push((Math.abs(v-lum(data,j+4))+Math.abs(v-lum(data,j+w*4)))/2);
+  }
+  if(lumVals.length<16)continue;
+  patches.push({region:region.name,cx,cy,dark:median(lumVals)-quantile(lumVals,.1),texture:quantile(grad,.9)});
+ }
+ const candidates=[];
+ for(const [key,title,threshold] of [['dark','Localized dark contrast',12],['texture','Surface texture',5]]){
+  const best=[...patches].sort((a,b)=>b[key]-a[key])[0];
+  if(!best||best[key]<=threshold)continue;
+  const size=Math.max(24,Math.round(radius*4));
+  const x=Math.max(0,Math.min(w-size,best.cx-size/2)),y=Math.max(0,Math.min(h-size,best.cy-size/2));
+  const crop=document.createElement('canvas');crop.width=crop.height=192;
+  const c=crop.getContext('2d');c.drawImage(canvas,x,y,size,size,0,0,192,192);
+  const regionLabel=({forehead:'Forehead',leftCheek:'Cheek sample A',rightCheek:'Cheek sample B'})[best.region];
+  const reading=key==='dark'?level(best[key],12,28):level(best[key],5,13);
+  candidates.push({view,region:regionLabel,title,level:reading,src:crop.toDataURL('image/jpeg',.88)});
+  crop.width=crop.height=0;
+ }
+ return candidates;
+}
+export async function scanFrame(video,{includeLearned=true,view="front",captureEvidence=false}={}){
   const detector=await loadDetector();
   const sourceWidth=video.videoWidth||video.naturalWidth, sourceHeight=video.videoHeight||video.naturalHeight;
   if(!sourceWidth||!sourceHeight)throw new Error('Image or camera is not ready yet.');
@@ -136,24 +166,25 @@ export async function scanFrame(video,{includeLearned=true,view="front"}={}){
     const quality=checkFrameQuality(pixels,marks,view);if(quality.error)return quality;
     const metrics=analyzePixels(pixels,marks);
     if(metrics.error)return metrics;
+    if(captureEvidence)metrics.evidence=sampleEvidence(canvas,pixels,marks,view);
     if(includeLearned){const learned=await learnedAppearance(canvas,marks);if(learned)metrics.learned=learned;}
     return metrics;
   }finally{ctx.clearRect(0,0,canvas.width,canvas.height);canvas.width=0;canvas.height=0;}
 }
 export async function scanBurst(video,{onProgress=()=>{},onFeedback=()=>{},isCancelled=()=>false,view="front"}={}){
   const scans=[];
-  let learned=null;
+  let learned=null,evidence=[];
   let lastError='Hold still and try again.';
   for(let attempt=0;attempt<6&&scans.length<3;attempt++){
     if(isCancelled())throw Error('Scan cancelled.');
-    const sample=await scanFrame(video,{includeLearned:scans.length===2,view});
+    const sample=await scanFrame(video,{includeLearned:scans.length===2,view,captureEvidence:scans.length===2});
     if(isCancelled())throw Error('Scan cancelled.');
     if(sample.error){lastError=sample.error;onFeedback(lastError);}
-    else{scans.push(sample);if(sample.learned)learned=sample.learned;onProgress(scans.length,3);}
+    else{scans.push(sample);if(sample.learned)learned=sample.learned;if(sample.evidence)evidence=sample.evidence;onProgress(scans.length,3);}
     if(scans.length<3)await new Promise(r=>setTimeout(r,380));
   }
   if(scans.length!==3)return {error:lastError};
-  const result=aggregateScans(scans);if(learned)result.learned=learned;
+  const result=aggregateScans(scans);if(learned)result.learned=learned;result.evidence=evidence;
   return result;
 }
 
