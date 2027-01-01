@@ -27,7 +27,7 @@ export function skinStudioRoutes(app,{current,signed,loadCatalog}){
  app.get('/skin-studio',page);
  app.get('/skin-studio/',page);
  // Static JS/CSS assets do not render the app or expose private user data.
- for(const file of ['app.js','scan.js','style.css']){
+ for(const file of ['app.js','scan.js','report.js','style.css']){
   app.get('/skin-studio/'+file,(req,res)=>{noCache(res);res.sendFile(file,{root});});
  }
  app.get('/skin-studio/model/:file',(req,res,next)=>{
@@ -46,7 +46,7 @@ export function skinStudioRoutes(app,{current,signed,loadCatalog}){
   if(!req.is('application/json'))return res.status(415).json({error:'Use application/json.'});
   if(Buffer.byteLength(JSON.stringify(req.body??null))>16384)return res.status(413).json({error:'Request too large.'});
   let data;try{data=await catalog();}catch{return res.status(503).json({error:'Product catalog is temporarily unavailable.'});}
-  try{return res.json({...recommend(req.body,data.products),catalogSource:data.source,syncedAt:data.syncedAt});}
+  try{return res.json({...recommend(req.body,data.products),catalogSource:data.source,syncedAt:data.syncedAt,profile:{name:String(req.user.name||"Customer"),email:typeof req.user.email==="string"&&!req.user.email.endsWith("@account.invalid")?req.user.email:""},issuedAt:new Date().toISOString()});}
   catch(error){return res.status(400).json({error:error.message});}
  });
 }

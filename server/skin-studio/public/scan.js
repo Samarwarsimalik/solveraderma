@@ -22,18 +22,22 @@ export function faceBounds(landmarks){
 }
 // Conservative capture-quality checks: framing, pose, exposure, and sharpness.
 // Thresholds are engineering heuristics, not clinical validation.
-export function checkFrameQuality(image,marks){
+export function checkFrameQuality(image,marks,view="front"){
  const {width:w,height:h,data}=image,{left,right,top,bottom}=faceBounds(marks);
  const fw=right-left,fh=bottom-top,cx=(left+right)/2,cy=(top+bottom)/2;
  if(fw<.30||fh<.40)return {error:'Move a little closer.'};
  if(fw>.88||fh>.92||left<.025||right>.975||top<.025||bottom>.975)return {error:'Move back so your full face is visible.'};
  if(Math.abs(cx-.5)>.13||Math.abs(cy-.5)>.15)return {error:'Center your face inside the guide.'};
  const a=marks[33],b=marks[263],nose=marks[1];
+ if(view!=='front'&&(!a||!b||!nose||Math.abs(b.x-a.x)<=.03))return {error:'Keep both eyes visible while turning slightly.'};
  if(a&&b&&nose){
    const eyeWidth=Math.abs(b.x-a.x);
    if(eyeWidth>0.03){
       if(Math.abs(b.y-a.y)*h/(eyeWidth*w)>.20)return {error:'Keep your head straight.'};
-      if(Math.abs(nose.x-(a.x+b.x)/2)/eyeWidth>.26)return {error:'Look straight towards the camera.'};
+      const yaw=(nose.x-(a.x+b.x)/2)/eyeWidth;
+      if(view==='front'&&Math.abs(yaw)>.26)return {error:'Look straight towards the camera.'};
+      if(view==='left'&&(yaw<.27||yaw>.85))return {error:'Turn slightly to your left (nose towards the right side of the unmirrored image).'};
+      if(view==='right'&&(yaw>-.27||yaw<-.85))return {error:'Turn slightly to your right (nose towards the left side of the unmirrored image).'};
    }
  }
  const samples=[],lap=[];
@@ -118,7 +122,7 @@ async function learnedAppearance(canvas,landmarks){
     return Object.fromEntries(LABELS.map((k,i)=>[k,vals[i]>=.7?'likely-visible':vals[i]<=.3?'not-prominent':'uncertain']));
   }catch{return null;}finally{x.dispose();if(y)tf.dispose(y);crop.width=crop.height=0;}
 }
-export async function scanFrame(video,{includeLearned=true}={}){
+export async function scanFrame(video,{includeLearned=true,view="front"}={}){
   const detector=await loadDetector();
   const sourceWidth=video.videoWidth||video.naturalWidth, sourceHeight=video.videoHeight||video.naturalHeight;
   if(!sourceWidth||!sourceHeight)throw new Error('Image or camera is not ready yet.');
@@ -129,20 +133,20 @@ export async function scanFrame(video,{includeLearned=true}={}){
     const result=detector.detect(canvas);
     if(result.faceLandmarks.length!==1)return {error:result.faceLandmarks.length?'Keep only one person in the frame.':'No face detected. Look directly at the camera.'};
     const marks=result.faceLandmarks[0],pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
-    const quality=checkFrameQuality(pixels,marks);if(quality.error)return quality;
+    const quality=checkFrameQuality(pixels,marks,view);if(quality.error)return quality;
     const metrics=analyzePixels(pixels,marks);
     if(metrics.error)return metrics;
     if(includeLearned){const learned=await learnedAppearance(canvas,marks);if(learned)metrics.learned=learned;}
     return metrics;
   }finally{ctx.clearRect(0,0,canvas.width,canvas.height);canvas.width=0;canvas.height=0;}
 }
-export async function scanBurst(video,{onProgress=()=>{},onFeedback=()=>{},isCancelled=()=>false}={}){
+export async function scanBurst(video,{onProgress=()=>{},onFeedback=()=>{},isCancelled=()=>false,view="front"}={}){
   const scans=[];
   let learned=null;
   let lastError='Hold still and try again.';
   for(let attempt=0;attempt<6&&scans.length<3;attempt++){
     if(isCancelled())throw Error('Scan cancelled.');
-    const sample=await scanFrame(video,{includeLearned:scans.length===2});
+    const sample=await scanFrame(video,{includeLearned:scans.length===2,view});
     if(isCancelled())throw Error('Scan cancelled.');
     if(sample.error){lastError=sample.error;onFeedback(lastError);}
     else{scans.push(sample);if(sample.learned)learned=sample.learned;onProgress(scans.length,3);}
@@ -151,4 +155,14 @@ export async function scanBurst(video,{onProgress=()=>{},onFeedback=()=>{},isCan
   if(scans.length!==3)return {error:lastError};
   const result=aggregateScans(scans);if(learned)result.learned=learned;
   return result;
+}
+
+// Combine three independently captured views. Preserve only categorical appearance observations.
+export function combineViews(views){
+ const keys=['shine','textureContrast','localDarkContrast','brightnessVariation'],names=['front','left','right'],levels=['low','moderate','high'];
+ if(names.some(name=>!views[name]||views[name].quality!=='pass'))throw Error('Capture all three views first.');
+ const result={quality:'pass',sampleCount:3,views:{}};
+ for(const name of names)result.views[name]=Object.fromEntries(keys.filter(k=>levels.includes(views[name][k])).map(k=>[k,views[name][k]]));
+ for(const key of keys){const vals=names.map(name=>views[name][key]).filter(v=>levels.includes(v));if(vals.length)result[key]=levels[median(vals.map(v=>levels.indexOf(v)))];}
+ return result;
 }

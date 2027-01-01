@@ -1,5 +1,5 @@
-const types=new Set(['oily','dry','combination','normal','unsure']);
-const goals=new Set(['shine','hydration','basic','spots','texture','lines','pores','breakouts']);
+const types=new Set(['oily','dry','combination','normal','unsure','sensitive']);
+const goals=new Set(['shine','hydration','basic','spots','texture','lines','pores','breakouts','tanning']);
 const levels=new Set(['low','moderate','high']);
 const metrics=['shine','textureContrast','localDarkContrast','brightnessVariation'];
 const zones=['forehead','leftCheek','rightCheek'];
@@ -8,17 +8,23 @@ const obj=x=>x&&typeof x==='object'&&!Array.isArray(x);
 function checkKeys(o,keys){return obj(o)&&Object.keys(o).every(k=>keys.includes(k));}
 export function validateScan(scan){
   if(scan===null)return;
-  if(!checkKeys(scan,['quality',...metrics,'sampleCount','zones','learned'])||scan.quality!=='pass'||!levels.has(scan.shine))throw Error('Invalid scan observations');
+  if(!checkKeys(scan,['quality',...metrics,'sampleCount','zones','learned','views'])||scan.quality!=='pass'||!levels.has(scan.shine))throw Error('Invalid scan observations');
   for(const k of metrics.slice(1))if(k in scan&&!levels.has(scan[k]))throw Error('Invalid observation: '+k);
   if('sampleCount'in scan&&(!Number.isInteger(scan.sampleCount)||scan.sampleCount<1||scan.sampleCount>3))throw Error('Invalid sampleCount');
   if('zones'in scan&&(!checkKeys(scan.zones,zones)||zones.some(z=>!checkKeys(scan.zones[z],metrics.slice(0,3))||metrics.slice(0,3).some(k=>!levels.has(scan.zones[z][k])))))throw Error('Invalid zones');
+  if('views'in scan){
+   const views=['front','left','right'];
+   if(!checkKeys(scan.views,views)||views.some(v=>!checkKeys(scan.views[v],metrics)||metrics.slice(0,3).some(k=>!levels.has(scan.views[v][k]))||('brightnessVariation'in scan.views[v]&&!levels.has(scan.views[v].brightnessVariation))))throw Error('Invalid three-view scan');
+   if(scan.sampleCount!==3)throw Error('Three views are required');
+  }
   if('learned'in scan&&(!checkKeys(scan.learned,learnedLabels)||learnedLabels.some(k=>!['likely-visible','not-prominent','uncertain'].includes(scan.learned[k]))))throw Error('Invalid learned observations');
 }
 
 export function recommend(input,products){
  if(!checkKeys(input,['skinType','sensitive','goal','scan','concerns','irritated','avoidIngredients','budget','preview','autoScan']))throw Error('Unexpected request fields');
- const {skinType,sensitive,goal,scan=null,concerns=[],irritated=false,avoidIngredients=[],budget=null,preview=false,autoScan=false}=input;
- if(!types.has(skinType)||typeof sensitive!=='boolean'||!goals.has(goal)||!Array.isArray(concerns)||concerns.length>8||concerns.some(c=>!goals.has(c))||typeof irritated!=='boolean'||typeof preview!=='boolean'||typeof autoScan!=='boolean'||(autoScan&&(!scan||skinType!=='unsure'))||!Array.isArray(avoidIngredients)||avoidIngredients.length>20||avoidIngredients.some(x=>typeof x!=='string'||!x.trim()||x.length>100)||(budget!==null&&(!Number.isFinite(budget)||budget<0||budget>1000000)))throw Error('Invalid skin preferences');
+ const {skinType,sensitive:reportedSensitive,goal,scan=null,concerns=[],irritated=false,avoidIngredients=[],budget=null,preview=false,autoScan=false}=input;
+ if(!types.has(skinType)||typeof reportedSensitive!=='boolean'||!goals.has(goal)||!Array.isArray(concerns)||concerns.length>8||concerns.some(c=>!goals.has(c))||typeof irritated!=='boolean'||typeof preview!=='boolean'||typeof autoScan!=='boolean'||(autoScan&&(!scan||skinType!=='unsure'))||!Array.isArray(avoidIngredients)||avoidIngredients.length>20||avoidIngredients.some(x=>typeof x!=='string'||!x.trim()||x.length>100)||(budget!==null&&(!Number.isFinite(budget)||budget<0||budget>1000000)))throw Error('Invalid skin preferences');
+ const sensitive=reportedSensitive||skinType==='sensitive';
  validateScan(scan);
  const selected=autoScan?[scan.shine==='high'?'shine':scan.localDarkContrast==='high'?'spots':scan.textureContrast==='high'?'texture':'basic']:[...new Set([goal,...concerns])];
  const cues=[];
@@ -26,7 +32,7 @@ export function recommend(input,products){
  if(scan?.textureContrast==='high')cues.push({concern:'texture',label:'Texture contrast',confirmed:!autoScan&&selected.includes('texture')});
  if(scan?.localDarkContrast==='high')cues.push({concern:'spots',label:'Local dark contrast',confirmed:!autoScan&&selected.includes('spots')});
  const allowed=products.filter(p=>p.active&&p.inStock&&!p.placeholder&&(p.reviewed||((p.storeListed||preview)&&!sensitive&&!irritated&&!avoidIngredients.length))&&(!sensitive||p.sensitiveSuitable)&&(!autoScan||(!p.exfoliating&&p.category!=='Serum'))&&(!p.exfoliating||(!sensitive&&!irritated&&['oily','combination'].includes(skinType)&&selected.includes('shine')&&!selected.includes('breakouts')))&&(!avoidIngredients.length||p.ingredients.length&&avoidIngredients.every(a=>!p.ingredients.some(i=>i.toLowerCase().includes(a.toLowerCase().trim())))));
- const goalLabel={shine:'oil-control',hydration:'hydration',basic:'daily care',spots:'visible spots',texture:'texture',lines:'fine lines',pores:'visible pores',breakouts:'breakout concern'};
+ const goalLabel={shine:'oil-control',hydration:'hydration',basic:'daily care',spots:'visible spots',texture:'texture',lines:'fine lines',pores:'visible pores',breakouts:'breakout concern',tanning:'reported tanning'};
  const rank=p=>{
   const matched=selected.filter(c=>p.tags.includes(c));
   const evidence=[];
@@ -64,7 +70,7 @@ export function recommend(input,products){
  const optional=routine.filter(p=>p.exfoliating||p.category==='Serum').map(p=>p.id);
  // Show store listings for review when a photo user's sensitivity is unknown, never claim they are suitable.
  const catalogOptions=[];
- if(autoScan&&!irritated&&sensitive&&!avoidIngredients.length&&!routine.length){
+ if(scan&&!irritated&&sensitive&&!avoidIngredients.length&&!routine.length){
   for(const category of ['Moisturizer','Sun protection']){
    const p=products.filter(p=>p.active&&p.inStock&&p.storeListed&&!p.placeholder&&!p.exfoliating&&p.category===category&&p.tags.includes('all')&&(budget===null||p.price!==null&&p.price<=budget)).sort((a,b)=>Number(/^solvera\b/i.test(b.name))-Number(/^solvera\b/i.test(a.name))||(a.price??Infinity)-(b.price??Infinity))[0];
    if(p)catalogOptions.push(p);
@@ -80,5 +86,5 @@ export function recommend(input,products){
   else if(avoidIngredients.length||budget!==null)matchExplanation={code:'preferences',title:'No product meets your preferences',reason:'The available matching products did not pass all of your ingredient, budget and routine matching requirements. We will not substitute an unverified product.',next:'Review your preferences or consult a qualified dermatologist for individual guidance.'};
   else matchExplanation={code:'no-match',title:'No suitable product match',reason:autoScan?'The available products did not meet the conservative photo-based matching rules. A selfie cannot confirm a skin condition, so the app does not select stronger products from appearance alone.':'The available products did not match your selected skin type, concern and catalog matching requirements.',next:'Consult a qualified dermatologist for individual skincare guidance.'};
  }
- return {version:'9.0',matchExplanation,catalogOptions,catalogSchedule,mode:scan?'camera-assisted':'questionnaire-only',skinType,concerns:selected,observations:scan,autoScan,cues,routine,alternatives,gaps,schedule:{am,pm,optional},totalPrice:routine.length&&routine.every(p=>p.price!==null)?routine.reduce((s,p)=>s+p.price,0):null,guidance,notice:'Cosmetic guidance, not diagnosis. Follow the product label and clinician guidance. Camera cues are experimental appearance observations, not validated skin-condition measurements.',preview,paused:irritated};
+ return {version:'10.0',matchExplanation,catalogOptions,catalogSchedule,mode:scan?'camera-assisted':'questionnaire-only',skinType,concerns:selected,observations:scan,autoScan,cues,routine,alternatives,gaps,schedule:{am,pm,optional},totalPrice:routine.length&&routine.every(p=>p.price!==null)?routine.reduce((s,p)=>s+p.price,0):null,guidance,notice:'Cosmetic guidance, not diagnosis. Follow the product label and clinician guidance. Camera cues are experimental appearance observations, not validated skin-condition measurements.',preview,paused:irritated};
 }

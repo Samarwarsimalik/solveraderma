@@ -6,7 +6,7 @@
  <div class="intro"><h1>Skincare made<br><em>for you.</em></h1><p>Discover your personalized morning and evening routine.</p></div>
  <div class="method-grid">
   <button type="button" class="method method-quiz" id="chooseQuiz"><div class="method-art quiz-art" aria-hidden="true"><div class="paper"><i></i><i></i><i></i><i></i></div><div class="check-mark">✓</div></div><div class="method-copy"><h2>Skin quiz</h2><p>Answer a few simple questions about your skin.</p><span class="method-action">Get started <span>→</span></span></div></button>
-  <button type="button" class="method method-scan" id="chooseScan"><div class="method-art scan-art" aria-hidden="true"><div class="face-guide"><div class="face-outline"><i></i><i></i><b></b></div><div class="scan-beam"></div></div></div><div class="method-copy"><h2>Scan your skin</h2><p>Use your camera or upload a selfie for a guided skin check.</p><span class="method-action">Start scan <span>→</span></span></div></button>
+  <button type="button" class="method method-scan" id="chooseScan"><div class="method-art scan-art" aria-hidden="true"><div class="face-guide"><div class="face-outline"><i></i><i></i><b></b></div><div class="scan-beam"></div></div></div><div class="method-copy"><h2>Scan your skin</h2><p>Capture front, left and right face views for a guided skin check.</p><span class="method-action">Start scan <span>→</span></span></div></button>
  </div>
 </section>
 <section id="scanScreen" class="screen flow-screen" hidden>
@@ -15,39 +15,46 @@
  <div class="scanner-layout">
  <div class="scanner-main"><div class="camera" id="camera"><video id="video" playsinline muted autoplay hidden></video><img id="photo" alt="Your selected selfie" hidden><div class="camera-guide" aria-hidden="true"><i></i><i></i><i></i><i></i><div class="face-oval"></div><div class="beam"></div></div><div class="empty" id="empty"><span class="camera-symbol" aria-hidden="true">◎</span><strong>Position your face here</strong></div><span class="live" id="live" hidden>● Camera on</span><div id="cameraInstruction" class="camera-instruction" hidden></div></div><div class="progress" id="scanProgress" hidden><div id="progressFill"></div></div></div>
  <div class="scanner-controls">
-  <h2>Capture your selfie</h2><label class="scan-safety-label" for="scanSafety">Any skin sensitivity or current irritation?</label><select id="scanSafety" class="scan-safety"><option value="">Select one</option><option value="no">No known sensitivity or irritation</option><option value="sensitive">Sensitive skin / Not sure</option><option value="irritated">Painful irritation or broken skin</option></select><label class="consent"><input id="consent" type="checkbox"> I agree to process my photo on this device. My photo is not sent to the server.</label>
+  <div class="view-steps" id="viewSteps" aria-label="Scan progress"><div id="stepFront"><b>1</b> Front</div><div id="stepLeft"><b>2</b> Left</div><div id="stepRight"><b>3</b> Right</div></div><h2 id="viewTitle">Front face</h2><p id="viewInstruction" class="view-instruction">Look straight at the camera.</p><label class="scan-safety-label" for="scanSafety">Any skin sensitivity or current irritation?</label><select id="scanSafety" class="scan-safety"><option value="">Select one</option><option value="no">No known sensitivity or irritation</option><option value="sensitive">Sensitive skin / Not sure</option><option value="irritated">Painful irritation or broken skin</option></select><label class="consent"><input id="consent" type="checkbox"> I agree to process my photo on this device. My photo is not sent to the server.</label>
   <button class="primary" type="button" id="start" disabled>Open camera</button>
   <label class="upload-button" id="mobileCameraLabel" hidden><span>Take a photo</span><input type="file" id="mobileCamera" accept="image/*" capture="user" disabled></label>
   <p id="lanCameraNote" class="camera-note" hidden>Live camera needs HTTPS. You can take or upload a photo using your phone, then scan it here.</p>
   <button class="primary" type="button" id="capture" hidden disabled>Scan my face</button>
   <label class="upload-button" id="uploadLabel"><span>Upload a photo</span><input type="file" id="upload" accept="image/jpeg,image/png,image/webp" disabled></label>
   <button class="secondary" type="button" id="stop" hidden>Turn off camera</button>
-  <p id="status" class="status" role="status" aria-live="polite">Select your skin safety preference and agree to scan.</p><button id="retryRoutine" type="button" class="primary" hidden>Retry loading products</button>
+  <p id="status" class="status" role="status" aria-live="polite">Select your safety preference and consent, then capture three face views.</p><button id="retryRoutine" type="button" class="secondary" hidden>Start all views again</button>
   <ul class="capture-tips"><li>Keep your face centered.</li><li>Hold still and use an evenly lit room.</li><li>Remove glasses or anything covering your face.</li></ul>
  </div></div>
 </section>
 <section id="questionScreen" class="screen flow-screen question-screen" hidden>
  <button class="back" id="questionBack" type="button">← Back</button>
  <div class="flow-heading" id="questionHeading"><h1 id="questionTitle">Tell us about your skin.</h1><p id="questionSubtitle">Choose the options that feel right for you.</p></div>
- <div id="scanReport" class="scan-report" hidden><div class="report-head"><strong>Photo check complete</strong><button type="button" class="back" id="retake">Retake photo</button></div><div class="report-grid" id="appearance"></div><p>Visible appearance cues only. Confirm your concern below.</p></div>
+ <div id="scanReport" class="scan-report" hidden><div class="report-head"><strong>Three-view scan complete</strong><button type="button" class="back" id="retake">Retake all views</button></div><div class="report-grid" id="appearance"></div><p>Review your observations, select your skin type and concerns, then submit.</p></div>
  <form id="preferences">
  <fieldset><legend>How does your skin usually feel?</legend><div class="choices type-choices">
- <label><input type="radio" name="skinType" value="oily" required><span><b>Oily</b><small>Often feels shiny</small></span></label>
- <label><input type="radio" name="skinType" value="dry" required><span><b>Dry</b><small>Feels tight or dry</small></span></label>
- <label><input type="radio" name="skinType" value="combination" required><span><b>Combination</b><small>Oily and dry areas</small></span></label>
- <label><input type="radio" name="skinType" value="normal" required><span><b>Balanced</b><small>Neither oily nor dry</small></span></label>
- <label><input type="radio" name="skinType" value="unsure" required><span><b>Not sure</b></span></label>
+ <label><input type="radio" name="skinType" value="dry" required><span><b>Dry</b></span></label>
+ <label><input type="radio" name="skinType" value="oily" required><span><b>Oily</b></span></label>
+ <label><input type="radio" name="skinType" value="sensitive" required><span><b>Sensitive</b></span></label>
+ <label><input type="radio" name="skinType" value="combination" required><span><b>Mixed</b></span></label>
+ <label><input type="radio" name="skinType" value="normal" required><span><b>Normal</b></span></label>
  </div></fieldset>
- <fieldset><legend>What is your main concern?</legend><div class="choices goal-choices" id="goals">
- <label><input type="radio" name="goal" value="shine" required><span>Excess shine</span></label><label><input type="radio" name="goal" value="hydration" required><span>Dryness</span></label><label><input type="radio" name="goal" value="spots" required><span>Dark-looking spots</span></label><label><input type="radio" name="goal" value="texture" required><span>Rough texture</span></label><label><input type="radio" name="goal" value="pores" required><span>Visible pores</span></label><label><input type="radio" name="goal" value="lines" required><span>Fine lines</span></label><label><input type="radio" name="goal" value="breakouts" required><span>Breakouts</span></label><label><input type="radio" name="goal" value="basic" required><span>Daily care</span></label>
+ <fieldset><legend>Which concerns do you notice? (Optional)</legend><div class="choices goal-choices concern-choices" id="goals">
+ <label><input type="checkbox" name="concerns" value="hydration"><span>Dryness</span></label>
+ <label><input type="checkbox" name="concerns" value="shine"><span>Excess oil / shine</span></label>
+ <label><input type="checkbox" name="concerns" value="tanning"><span>Tanning</span></label>
+ <label><input type="checkbox" name="concerns" value="breakouts"><span>Acne-prone / breakouts</span></label>
+ <label><input type="checkbox" name="concerns" value="spots"><span>Pigmentation / dark spots</span></label>
+ <label><input type="checkbox" name="concerns" value="texture"><span>Rough texture</span></label>
+ <label><input type="checkbox" name="concerns" value="pores"><span>Visible pores</span></label>
+ <label><input type="checkbox" name="concerns" value="lines"><span>Fine lines</span></label>
  </div></fieldset>
  <fieldset><legend>Does your skin react easily to skincare?</legend><div class="choices binary"><label><input type="radio" name="sensitive" value="false" required><span>No</span></label><label><input type="radio" name="sensitive" value="true" required><span>Yes / Not sure</span></label></div></fieldset>
  <fieldset><legend>Do you have painful irritation or broken skin right now?</legend><div class="choices binary"><label><input type="radio" name="irritated" value="false" required><span>No</span></label><label><input type="radio" name="irritated" value="true" required><span>Yes</span></label></div></fieldset>
- <button type="submit" class="primary submit" id="recommend">Build my routine <span>→</span></button><p id="formStatus" class="status" role="status" aria-live="polite"></p>
+ <button type="submit" class="primary submit" id="recommend">Submit &amp; view report <span>→</span></button><p id="formStatus" class="status" role="status" aria-live="polite"></p>
  </form>
 </section>
 <section id="results" class="screen flow-screen results" hidden>
- <div class="result-header"><div><h1 id="resultTitle">Your skincare routine.</h1><p id="resultMeta"></p></div><div class="result-actions"><button class="secondary" id="restart" type="button">Start again</button></div></div><div id="photoSummary" class="scan-report" hidden><div class="report-head"><strong>Photo check complete</strong><span>Appearance only</span></div><div class="report-grid" id="resultAppearance"></div></div>
+ <div class="result-header"><div><h1 id="resultTitle">Your skincare routine.</h1><p id="resultMeta"></p></div><div class="result-actions"><button class="primary" id="downloadReport" type="button">Download PDF</button><button class="secondary" id="restart" type="button">Start again</button></div></div><section id="personalReport" class="personal-report"><div class="report-person"><div><small>PREPARED FOR</small><h2 id="reportName">Local preview</h2><p id="reportEmail"></p></div><div><small>ASSESSMENT DATE</small><p id="reportDate"></p></div></div><div class="report-person-grid"><div><small>REPORTED SKIN TYPE</small><strong id="reportType"></strong></div><div><small>REPORTED CONCERNS</small><strong id="reportConcerns"></strong></div></div><p id="personalSummary"></p></section><div id="photoSummary" class="scan-report" hidden><div class="report-head"><strong>Photo check complete</strong><span>Appearance only</span></div><div class="report-grid" id="resultAppearance"></div><div id="individualViews" class="individual-views"></div><p>Photo cues reflect appearance only; tanning, pigmentation, acne, hydration and skin type cannot be confirmed by these images.</p></div>
  <section id="routineStatus" class="match-explanation" aria-live="polite" hidden>
   <div class="consult-icon" aria-hidden="true">+</div><div class="consult-copy">
    <h2 id="matchTitle"></h2><h3>Why no products were recommended</h3><p id="matchReason"></p>
@@ -62,4 +69,4 @@
  <div id="safeNotice" class="safe-notice"></div>
  <p id="catalogNote" class="catalog-note"></p>
 </section>
-</main><footer class="footer">Skin Studio v9 · Cosmetic guidance, not a medical diagnosis. <a href="https://solveraderma.com/privacy" target="_blank" rel="noopener">Privacy</a></footer><script type="module" src="/skin-studio/app.js"></script></body></html>
+</main><footer class="footer">Skin Studio v10 · Cosmetic guidance, not a medical diagnosis. <a href="https://solveraderma.com/privacy" target="_blank" rel="noopener">Privacy</a></footer><script type="module" src="/skin-studio/app.js"></script></body></html>
